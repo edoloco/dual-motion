@@ -2682,6 +2682,16 @@ public final class MotionActivity extends Activity
                     if (id.equals(movie.cur)) { doc.scene = n; journalN++; ui.postDelayed(snapR, 1500); }
                     break;
                 }
+                case "sceneSort": { // el orden de las tarjetas de arriba (las disponibles)
+                    org.json.JSONArray o = a.optJSONArray("ids");
+                    if (o == null) return;
+                    ArrayList<Movie.Scene> l = new ArrayList<>();
+                    for (int i = 0; i < o.length(); i++) { Movie.Scene x = movie.scene(o.optString(i)); if (x != null && !l.contains(x)) l.add(x); }
+                    for (Movie.Scene x : movie.scenes) if (!l.contains(x)) l.add(x);
+                    movie.scenes.clear();
+                    movie.scenes.addAll(l);
+                    break;
+                }
                 case "order": {
                     org.json.JSONArray o = a.optJSONArray("ids");
                     if (o == null) return;
@@ -3110,6 +3120,7 @@ public final class MotionActivity extends Activity
             scenesBody = new LinearLayout(this);
             scenesBody.setOrientation(LinearLayout.VERTICAL);
             scenesBody.setPadding(dp(14), dp(10), dp(14), dp(24));
+            scenesBody.setClipChildren(false);
             sv.addView(scenesBody);
             scenesLayer.addView(sv, new FrameLayout.LayoutParams(-1, -1));
             root.addView(scenesLayer, new FrameLayout.LayoutParams(-1, -1));
@@ -3194,9 +3205,17 @@ public final class MotionActivity extends Activity
         int n = 0;
         java.util.List<View> cards = new ArrayList<>();
         for (Movie.Scene s : movie.scenes) cards.add(sceneCard(s, cw));
+        final java.util.List<View> sceneCards = new ArrayList<>(cards);
+        for (int i = 0; i < sceneCards.size(); i++) // mantener presionada: vibra y se arrastra a otro lugar
+            dragToReorder(sceneCards.get(i), sceneCards, i, (from, to) -> {
+                ArrayList<String> ids = new ArrayList<>();
+                for (Movie.Scene x : movie.scenes) ids.add(x.id);
+                ids.add(to, ids.remove(from));
+                sceneReq(sa("sceneSort", "ids", new org.json.JSONArray(ids)));
+            });
         cards.add(plusCard(cw));
         for (View v : cards) {
-            if (n % cols == 0) { row = new LinearLayout(this); row.setPadding(0, 0, 0, dp(10)); b.addView(row); }
+            if (n % cols == 0) { row = new LinearLayout(this); row.setClipChildren(false); row.setPadding(0, 0, 0, dp(10)); b.addView(row); }
             row.addView(v, lpMargins(cw, -2, n % cols == 0 ? 0 : dp(10), 0, 0, 0));
             n++;
         }
@@ -3225,10 +3244,20 @@ public final class MotionActivity extends Activity
         LinearLayout strip = new LinearLayout(this);
         strip.setGravity(Gravity.CENTER_VERTICAL);
         strip.setPadding(0, dp(4), 0, dp(8));
+        strip.setClipChildren(false);
+        final java.util.List<View> chips = new ArrayList<>();
         for (int i = 0; i < movie.order.size(); i++) {
             if (i > 0) strip.addView(Ui.label(this, "→", 18, 0xFF9E9E9E), lpMargins(-2, -2, dp(6), 0, dp(6), 0));
-            strip.addView(orderChip(i), new LinearLayout.LayoutParams(dp(120), -2));
+            View chip = orderChip(i);
+            chips.add(chip);
+            strip.addView(chip, new LinearLayout.LayoutParams(dp(120), -2));
         }
+        for (int i = 0; i < chips.size(); i++)
+            dragToReorder(chips.get(i), chips, i, (from, to) -> {
+                ArrayList<String> o = new ArrayList<>(movie.order);
+                o.add(to, o.remove(from));
+                sceneReq(sa("order", "ids", new org.json.JSONArray(o)));
+            });
         if (movie.order.isEmpty()) strip.addView(Ui.label(this, "Ninguna escena en la película: mantén presionada una y elige "
                 + "\"Agregar a la película\"", 13, 0xFF777777));
         hs.addView(strip);
@@ -3244,6 +3273,95 @@ public final class MotionActivity extends Activity
             soundForTrack = true;
             Files.pickAudio(this);
         }), lpMargins(-2, dp(40), 0, dp(6), 0, 0));
+    }
+
+    interface Drop { void drop(int from, int to); }
+
+    /**
+     * Mantener presionado ~0,4 s: el teléfono vibra, la tarjeta se levanta y sigue al dedo; al soltarla queda en
+     * el lugar de la tarjeta más cercana. Un toque corto sigue siendo un toque (performClick) y mantener sin mover
+     * abre su menú (performLongClick). Mientras no se levanta, la lista se puede deslizar como siempre.
+     */
+    private void dragToReorder(final View v, final java.util.List<View> group, final int index, final Drop drop) {
+        final float slop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float dx0, dy0;
+            boolean lifted, moved;
+            int target;
+            final float[][] centers = new float[group.size()][];
+            final Runnable lift = new Runnable() {
+                @Override public void run() {
+                    lifted = true;
+                    target = index;
+                    buzz(v);
+                    v.getParent().requestDisallowInterceptTouchEvent(true);
+                    v.animate().scaleX(1.08f).scaleY(1.08f).alpha(0.92f).setDuration(120).start();
+                    v.setTranslationZ(dp(10));
+                    int[] loc = new int[2];
+                    for (int i = 0; i < group.size(); i++) {
+                        group.get(i).getLocationOnScreen(loc);
+                        centers[i] = new float[]{loc[0] + group.get(i).getWidth() / 2f, loc[1] + group.get(i).getHeight() / 2f};
+                    }
+                }
+            };
+
+            private void reset() {
+                v.removeCallbacks(lift);
+                v.animate().scaleX(1f).scaleY(1f).alpha(1f).translationX(0).translationY(0).setDuration(120).start();
+                v.setTranslationZ(0);
+                for (View o : group) if (o != v) o.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
+            }
+
+            @Override public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        dx0 = e.getRawX(); dy0 = e.getRawY();
+                        lifted = false; moved = false;
+                        v.postDelayed(lift, 420);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float mx = e.getRawX() - dx0, my = e.getRawY() - dy0;
+                        if (!lifted) {
+                            if (Math.hypot(mx, my) > slop) { moved = true; v.removeCallbacks(lift); }
+                            return true;
+                        }
+                        if (Math.hypot(mx, my) > slop) moved = true;
+                        v.setTranslationX(mx);
+                        v.setTranslationY(my);
+                        float best = Float.MAX_VALUE;
+                        for (int i = 0; i < centers.length; i++) {
+                            float d = (float) Math.hypot(e.getRawX() - centers[i][0], e.getRawY() - centers[i][1]);
+                            if (d < best) { best = d; target = i; }
+                        }
+                        for (int i = 0; i < group.size(); i++) if (group.get(i) != v)
+                            group.get(i).animate().scaleX(i == target ? 0.9f : 1f).scaleY(i == target ? 0.9f : 1f).setDuration(80).start();
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: {
+                        boolean wasLifted = lifted;
+                        reset();
+                        if (wasLifted) {
+                            if (moved && target != index) { buzz(v); drop.drop(index, target); }
+                            else if (!moved) v.performLongClick();
+                        } else if (!moved) v.performClick();
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL:
+                        reset();
+                        return true;
+                }
+                return false;
+            }
+        });
+    }
+
+    /** Vibración corta (también si el sistema tiene apagada la "respuesta táctil"). */
+    private void buzz(View v) {
+        v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        try {
+            android.os.Vibrator vb = (android.os.Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (vb != null && vb.hasVibrator()) vb.vibrate(android.os.VibrationEffect.createOneShot(35, android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+        } catch (Exception ignored) { }
     }
 
     private TextView pill(String text, int color, Runnable r) {

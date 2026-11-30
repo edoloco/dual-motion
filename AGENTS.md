@@ -214,6 +214,12 @@ en los dos teléfonos.
   principal las escenas disponibles (`buildScenesTop`, más ver/exportar); en el extendido la línea de tiempo de
   la película y las pistas (`buildScenesBottom`; "Ver película" manda `moCmd playMovie` al principal). En
   solo, todo junto.
+- Reordenar escenas: en las tarjetas (arriba) y en la línea de tiempo de la película (abajo), mantener ~0,4 s
+  vibra (`buzz`, permiso VIBRATE) y la tarjeta sigue al dedo; al soltar va al lugar de la más cercana
+  (`dragToReorder`; acciones `sceneSort` para las disponibles y `order` para la película). Toque corto =
+  `performClick`, mantener sin mover = `performLongClick` (menú).
+- Transformación libre: manija redonda de giro (⟳) sobre el lado de arriba del cuadro (`rotHandle`), muestra
+  los grados mientras gira y se pega cada 15° al pasar cerca (±3°).
 - Regla: con dos teléfonos los archivos (sonido, música de pistas, imagen; abrir/guardar) se eligen SIEMPRE en
   el principal. Un botón tocado en el extendido llama `pickOnPrincipal(qué)` → `moCmd {c:"pick:audio|track|
   image"}` y el principal abre el selector (`pickHere`); el archivo luego viaja al extendido.

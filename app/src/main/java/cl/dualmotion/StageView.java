@@ -1241,7 +1241,8 @@ public final class StageView extends View {
 
     // ---------------------------------------------------------------- transformación libre (todo el clave)
     // Dentro del cuadro = mover; manillas de las esquinas = escalar; de los lados = escalar en un sentido;
-    // un poco por fuera de las esquinas = girar. Escala y giro son alrededor del centro.
+    // la manija redonda de arriba (⟳) o un poco por fuera de las esquinas = girar (se pega cada 15° al pasar
+    // cerca). Escala y giro son alrededor del centro.
     private MDoc.Pose xfPose, xf0;
     private int xfMode; // 1 mover, 2 girar, 3 escalar
     private int xfHx, xfHy;
@@ -1285,7 +1286,9 @@ public final class StageView extends View {
         if (xf0.sx == 1 && xf0.sy == 1 && xf0.rot == 0) { xf0.px = lb.centerX(); xf0.py = lb.centerY(); }
         float[] q = corners(xf0, lb);
         float t = tol();
-        for (int i = 0; i < 8; i++) {
+        float[] rh = rotHandle(q, 1f / s);
+        if (Math.hypot(x - rh[0], y - rh[1]) < t * 1.6f) xfMode = 2; // la manija de giro
+        else for (int i = 0; i < 8; i++) {
             if (Math.hypot(x - q[i * 2], y - q[i * 2 + 1]) < t) { xfMode = 3; xfHx = HANDLE[i][0]; xfHy = HANDLE[i][1]; break; }
         }
         Render.matrix(xf0, mtx).invert(inv);
@@ -1317,7 +1320,9 @@ public final class StageView extends View {
         if (xfMode == 1) { xfPose.tx = xf0.tx + x - sx; xfPose.ty = xf0.ty + y - sy; }
         else if (xfMode == 2) {
             float a = (float) Math.atan2(y - cy0, x - cx0);
-            xfPose.rot = xf0.rot + (float) Math.toDegrees(a - xfA0);
+            float r = xf0.rot + (float) Math.toDegrees(a - xfA0);
+            float near = Math.round(r / 15f) * 15f; // se pega a 0°, 15°, 30°, 45°, 90°… al pasar cerca
+            xfPose.rot = Math.abs(r - near) < 3f ? near : r;
         } else if (xfMode == 3) {
             float[] v = unrot(x - cx0, y - cy0, xf0.rot);
             if (xfHx != 0 && Math.abs(xfVx) > 1e-3f) xfPose.sx = xfSx * v[0] / xfVx;
@@ -1356,6 +1361,27 @@ public final class StageView extends View {
             p(Paint.Style.STROKE, Ui.BLUE, 1.2f * hair);
             c.drawRect(q[i * 2] - r, q[i * 2 + 1] - r, q[i * 2] + r, q[i * 2 + 1] + r, this.p);
         }
+        // manija de giro: un palito desde el lado de arriba y un círculo con la flecha
+        float[] rh = rotHandle(q, hair);
+        p(Paint.Style.STROKE, Ui.BLUE, 1.5f * hair);
+        c.drawLine(q[2], q[3], rh[0], rh[1], this.p);
+        float rr = 9 * dp * hair;
+        p(Paint.Style.FILL, xfMode == 2 && xfPose != null ? Ui.BLUE : 0xFFFFFFFF, hair);
+        c.drawCircle(rh[0], rh[1], rr, this.p);
+        p(Paint.Style.STROKE, Ui.BLUE, 1.5f * hair);
+        c.drawCircle(rh[0], rh[1], rr, this.p);
+        p(Paint.Style.STROKE, xfMode == 2 && xfPose != null ? 0xFFFFFFFF : Ui.BLUE, 1.6f * hair);
+        RectF arc = new RectF(rh[0] - rr * 0.55f, rh[1] - rr * 0.55f, rh[0] + rr * 0.55f, rh[1] + rr * 0.55f);
+        c.drawArc(arc, -60, 270, false, this.p);
+        float ax = (float) (rh[0] + rr * 0.55f * Math.cos(Math.toRadians(-60))), ay = (float) (rh[1] + rr * 0.55f * Math.sin(Math.toRadians(-60)));
+        c.drawLine(ax, ay, ax - rr * 0.35f, ay - rr * 0.05f, this.p);
+        c.drawLine(ax, ay, ax + rr * 0.05f, ay + rr * 0.38f, this.p);
+        if (xfMode == 2 && xfPose != null) { // cuántos grados
+            p(Paint.Style.FILL, Ui.INK, hair);
+            this.p.setTextSize(13 * dp * hair);
+            String deg = Math.round(((p.rot % 360) + 360) % 360) + "°";
+            c.drawText(deg, rh[0] + rr * 1.4f, rh[1] + rr * 0.4f, this.p);
+        }
         // centro de giro
         float cx0 = p.px + p.tx, cy0 = p.py + p.ty;
         if (p.sx == 1 && p.sy == 1 && p.rot == 0) { cx0 = lb.centerX() + p.tx; cy0 = lb.centerY() + p.ty; }
@@ -1363,6 +1389,16 @@ public final class StageView extends View {
         c.drawCircle(cx0, cy0, r, this.p);
         p(Paint.Style.STROKE, Ui.INK, 1.2f * hair);
         c.drawCircle(cx0, cy0, r, this.p);
+    }
+
+    /** Dónde va la manija de giro: 30 dp hacia afuera desde el medio del lado de arriba (sigue el giro). */
+    private float[] rotHandle(float[] q, float hair) {
+        float mx = (q[0] + q[8]) / 2, my = (q[1] + q[9]) / 2; // centro del cuadro
+        float dx = q[2] - mx, dy = q[3] - my;
+        float len = (float) Math.hypot(dx, dy);
+        if (len < 1e-3f) { dx = 0; dy = -1; len = 1; }
+        float d = 30 * dp * hair;
+        return new float[]{q[2] + dx / len * d, q[3] + dy / len * d};
     }
 
     private void p(Paint.Style st, int color, float w) { p.setStyle(st); p.setColor(color); p.setStrokeWidth(w); }
