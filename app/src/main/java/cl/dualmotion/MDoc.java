@@ -55,13 +55,11 @@ public final class MDoc {
         transient RectF bounds;
 
         public int count() { return n.length / 6; }
-        public void dirty() { path = null; bounds = null; js = null; }
-        /** Esta forma ya escrita en JSON (se reusa al guardar y en el deshacer; dirty() la borra). */
-        transient String js;
+        public void dirty() { path = null; bounds = null; }
+        /** Esta forma en JSON (al guardar, en el hilo de disco). No se guarda en la forma: con documentos
+         *  enormes eso duplicaba la memoria. */
         String jsonStr() {
-            String j = js;
-            if (j == null) { try { j = toJson().toString(); } catch (JSONException e) { j = "{}"; } js = j; }
-            return j;
+            try { return toJson().toString(); } catch (JSONException e) { return "{}"; }
         }
         public boolean isInst() { return sym != null; }
 
@@ -200,11 +198,11 @@ public final class MDoc {
             return o;
         }
 
-        String toJsonString() throws JSONException {
-            StringBuilder b = new StringBuilder("{\"id\":").append(JSONObject.quote(id)).append(",\"name\":")
-                    .append(JSONObject.quote(name)).append(",\"layers\":[");
-            for (int i = 0; i < layers.size(); i++) { if (i > 0) b.append(','); b.append(layers.get(i).toJsonString()); }
-            return b.append("]}").toString();
+        Symbol dup() {
+            Symbol c = new Symbol();
+            c.id = id; c.name = name;
+            for (Layer L : layers) c.layers.add(L.dup());
+            return c;
         }
 
         static Symbol from(JSONObject o) {
@@ -242,6 +240,15 @@ public final class MDoc {
         public float[] ease = LINEAR.clone();
         /** Giros completos extra durante la interpolación (+ horario, − antihorario). */
         public int spin;
+
+        /** Clave nueva con las mismas formas (para deshacer). */
+        Key dup() {
+            Key k = new Key();
+            k.shapes.addAll(shapes);
+            k.setPose(this);
+            k.tween = tween; k.ease = ease.clone(); k.spin = spin;
+            return k;
+        }
 
         Key copy() {
             Key k = new Key();
@@ -509,42 +516,14 @@ public final class MDoc {
             return o;
         }
 
-        /**
-         * El mismo JSON que toJson(), pero armado como texto reusando el de cada forma (jsonStr): mucho más rápido
-         * con capas de muchos trazos. Lo usan el deshacer y el guardado.
-         */
-        String toJsonString() throws JSONException {
-            JSONObject o = new JSONObject();
-            o.put("name", name); o.put("vis", vis); o.put("lock", lock); o.put("out", out);
-            o.put("color", color); o.put("len", len);
-            if (audio) {
-                o.put("type", "audio");
-                if (vol != 1) o.put("v", Math.round(vol * 100) / 100.0);
-                JSONArray cs = new JSONArray();
-                for (Clip c : clips) cs.put(c.toJson());
-                o.put("clips", cs);
-            }
-            String head = o.toString();
-            StringBuilder b = new StringBuilder(head.length() + 1024);
-            b.append(head, 0, head.length() - 1).append(",\"keys\":[");
-            boolean firstKey = true;
-            for (Map.Entry<Integer, Key> e : keys.entrySet()) {
-                JSONObject k = new JSONObject();
-                k.put("f", e.getKey());
-                e.getValue().toJson(k);
-                String ks = k.toString();
-                if (!firstKey) b.append(',');
-                firstKey = false;
-                b.append(ks, 0, ks.length() - 1).append(",\"s\":[");
-                boolean first = true;
-                for (Shape s : e.getValue().shapes) {
-                    if (!first) b.append(',');
-                    first = false;
-                    b.append(s.jsonStr());
-                }
-                b.append("]}");
-            }
-            return b.append("]}").toString();
+        /** Copia para deshacer: claves nuevas que apuntan a las mismas formas (no se modifican una vez dentro). */
+        Layer dup() {
+            Layer c = new Layer();
+            c.name = name; c.vis = vis; c.lock = lock; c.out = out; c.color = color; c.len = len;
+            c.audio = audio; c.vol = vol;
+            for (Clip k : clips) c.clips.add(k.copy());
+            for (Map.Entry<Integer, Key> e : keys.entrySet()) c.keys.put(e.getKey(), e.getValue().dup());
+            return c;
         }
 
         static Layer from(JSONObject o) {
@@ -709,38 +688,34 @@ public final class MDoc {
         return o;
     }
 
-    /** Igual que toJson().toString(), pero rápido (reusa el JSON de cada forma). extra: campos más, o null. */
-    public String toJsonString(JSONObject extra) {
-        try {
-            JSONObject o = new JSONObject();
-            o.put("v", 1); o.put("w", w); o.put("h", h); o.put("fps", fps);
-            o.put("scene", scene); o.put("seq", seq);
-            if (!sounds.isEmpty()) {
-                JSONArray ss = new JSONArray();
-                for (Sound s : sounds) ss.put(s.toJson());
-                o.put("sounds", ss);
-            }
-            if (!symbols.isEmpty()) o.put("symSeq", symSeq);
-            if (!images.isEmpty()) {
-                JSONArray is = new JSONArray();
-                for (Image m : images) is.put(m.toJson());
-                o.put("images", is);
-            }
-            if (extra != null) for (java.util.Iterator<String> it = extra.keys(); it.hasNext(); ) { String k = it.next(); o.put(k, extra.get(k)); }
-            String head = o.toString();
-            StringBuilder b = new StringBuilder(head.length() + 4096);
-            b.append(head, 0, head.length() - 1).append(",\"layers\":[");
-            for (int i = 0; i < layers.size(); i++) { if (i > 0) b.append(','); b.append(layers.get(i).toJsonString()); }
-            b.append(']');
-            if (!symbols.isEmpty()) {
-                b.append(",\"symbols\":[");
-                for (int i = 0; i < symbols.size(); i++) { if (i > 0) b.append(','); b.append(symbols.get(i).toJsonString()); }
-                b.append(']');
-            }
-            return b.append('}').toString();
-        } catch (JSONException e) {
-            return toJson().toString();
-        }
+    /** Igual que toJson().toString(), pero rápido (reusa el JSON de cada forma). extra: campos más, o null.
+     *  Para documentos grandes, mejor DocIO.capture(…).writeTo(archivo): no arma el texto entero en memoria. */
+    public String toJsonString(JSONObject extra) { return DocIO.capture(this, extra).asString(); }
+
+    /** Carga leyendo de corrido (documentos grandes). Devuelve los demás campos de arriba (p. ej. _jgen). */
+    public JSONObject loadStream(java.io.Reader r) throws java.io.IOException, JSONException {
+        DocIO.Parsed p = DocIO.read(r);
+        loadInto(p.head);
+        layers.clear();
+        layers.addAll(p.layers);
+        if (layers.isEmpty()) layers.add(newLayer());
+        symbols.clear();
+        symbols.addAll(p.symbols);
+        seq = Math.max(1, p.head.optInt("seq", 1)); // loadInto pudo crear una capa provisoria (y subir seq)
+        undo.clear(); redo.clear();
+        version++;
+        return p.head;
+    }
+
+    /** Pasa a ser el documento d (lo abierto desde un archivo); se puede deshacer. */
+    public void replaceWith(MDoc d) {
+        push(-1);
+        w = d.w; h = d.h; fps = d.fps; scene = d.scene; seq = d.seq; symSeq = d.symSeq;
+        layers.clear(); layers.addAll(d.layers);
+        symbols.clear(); symbols.addAll(d.symbols);
+        sounds.clear(); sounds.addAll(d.sounds);
+        images.clear(); images.addAll(d.images);
+        version++;
     }
 
     /** Carga un documento completo (borra la historia de deshacer). */
@@ -784,38 +759,55 @@ public final class MDoc {
     }
 
     // ---------------------------------------------------------------- deshacer
-    /** Cada paso guarda lo que había antes: una capa (l, json) o el documento entero (l = -1). */
-    private static final class Step { int l; String json; Step(int l, String j) { this.l = l; json = j; } }
+    /**
+     * Cada paso guarda lo que había antes: una capa (l) o el documento entero (l = -1), como copias de la
+     * estructura que apuntan a las mismas formas (las formas no se modifican una vez dentro del documento: los
+     * cambios se hacen sobre copias). Así deshacer cuesta lo mismo con 10 que con 1000 fotogramas, y casi no
+     * ocupa memoria. (Antes se guardaba el texto JSON: con documentos grandes la app se caía.)
+     */
+    private static final class Step {
+        int l;
+        Layer layer;
+        int w, h, fps, seq, symSeq;
+        String scene;
+        ArrayList<Layer> layers;
+        ArrayList<Symbol> symbols;
+        ArrayList<Sound> sounds;
+        ArrayList<Image> images;
+    }
     private final ArrayList<Step> undo = new ArrayList<>(), redo = new ArrayList<>();
-    private static final int MAX_UNDO = 60;
+    private static final int MAX_UNDO = 100;
 
     public boolean canUndo() { return !undo.isEmpty(); }
     public boolean canRedo() { return !redo.isEmpty(); }
 
     private Step snap(int l) {
-        try {
-            return l < 0 ? new Step(-1, toJsonString(null)) : new Step(l, layers.get(l).toJsonString());
-        } catch (JSONException e) { return new Step(-1, toJsonString(null)); }
+        Step s = new Step();
+        s.l = l < layers.size() ? l : -1;
+        if (s.l >= 0) { s.layer = layers.get(s.l).dup(); return s; }
+        s.w = w; s.h = h; s.fps = fps; s.seq = seq; s.symSeq = symSeq; s.scene = scene;
+        s.layers = new ArrayList<>();
+        for (Layer L : layers) s.layers.add(L.dup());
+        s.symbols = new ArrayList<>();
+        for (Symbol Y : symbols) s.symbols.add(Y.dup());
+        s.sounds = new ArrayList<>(sounds);
+        s.images = new ArrayList<>(images);
+        return s;
     }
-
-    /** Tope de memoria del deshacer (en caracteres): con capas enormes se guardan menos pasos, no se llena la memoria. */
-    private static final long MAX_UNDO_CHARS = 24_000_000;
 
     private void push(int l) {
         undo.add(snap(l));
         if (undo.size() > MAX_UNDO) undo.remove(0);
         redo.clear();
-        long total = 0;
-        for (Step s : undo) total += s.json.length();
-        while (undo.size() > 1 && total > MAX_UNDO_CHARS) total -= undo.remove(0).json.length();
     }
 
     private void restore(Step s) {
-        try {
-            JSONObject o = new JSONObject(s.json);
-            if (s.l < 0) loadInto(o);
-            else if (s.l < layers.size()) layers.set(s.l, Layer.from(o));
-        } catch (JSONException ignored) { }
+        if (s.l >= 0) { if (s.l < layers.size()) layers.set(s.l, s.layer); return; }
+        w = s.w; h = s.h; fps = s.fps; seq = s.seq; symSeq = s.symSeq; scene = s.scene;
+        layers.clear(); layers.addAll(s.layers);
+        symbols.clear(); symbols.addAll(s.symbols);
+        sounds.clear(); sounds.addAll(s.sounds);
+        images.clear(); images.addAll(s.images);
     }
 
     private boolean undoRedo(ArrayList<Step> from, ArrayList<Step> to) {

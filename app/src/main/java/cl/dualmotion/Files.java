@@ -35,7 +35,11 @@ final class Files {
     /** Guardar (en el mismo archivo si ya tiene uno) o Guardar como… */
     static void save(MotionActivity a, boolean as) {
         String uri = a.prefs().getString("docUri", null);
-        if (!as && uri != null && write(a, Uri.parse(uri), true)) return;
+        if (!as && uri != null) { write(a, Uri.parse(uri), true); return; } // si falla, ofrece "Guardar como"
+        saveAs(a);
+    }
+
+    private static void saveAs(MotionActivity a) {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("application/octet-stream");
@@ -93,11 +97,19 @@ final class Files {
         if (req == REQ_SAVE) {
             write(a, u, false);
         } else {
-            JSONObject d = read(a, u);
-            if (d == null) { Ui.toast(a, "No se pudo abrir: no es un archivo de DUAL Motion"); return; }
-            remember(a, u);
-            a.loadDoc(d);
-            Ui.toast(a, "Abierto: " + a.prefs().getString("docName", ""));
+            Ui.toast(a, "Abriendo…");
+            final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+            final Context app = a.getApplicationContext();
+            new Thread(() -> { // se lee en otro hilo y de corrido: un archivo grande no congela ni llena la memoria
+                MDoc d = read(app, u);
+                main.post(() -> {
+                    if (a.isFinishing()) return;
+                    if (d == null) { Ui.toast(a, "No se pudo abrir: no es un archivo de DUAL Motion (o es demasiado grande)"); return; }
+                    remember(a, u);
+                    a.loadDoc(d);
+                    Ui.toast(a, "Abierto: " + a.prefs().getString("docName", ""));
+                });
+            }, "dm-abrir").start();
         }
     }
 
@@ -105,19 +117,29 @@ final class Files {
         a.prefs().edit().putString("docUri", u.toString()).putString("docName", displayName(a, u)).apply();
     }
 
-    /** Escribe el documento en el archivo. quiet: si falla no avisa (luego se ofrece "Guardar como"). */
-    private static boolean write(MotionActivity a, Uri u, boolean quiet) {
-        byte[] json = a.doc().toJsonString(null).getBytes(StandardCharsets.UTF_8);
-        try {
-            zip(a, u, json, parts(a));
-            remember(a, u);
-            a.savedToFile();
-            Ui.toast(a, "Guardado: " + a.prefs().getString("docName", ""));
-            return true;
-        } catch (Exception e) {
-            if (!quiet) Ui.toast(a, "No se pudo guardar");
-            return false;
-        }
+    /**
+     * Escribe el documento en el archivo, en otro hilo (un documento grande tarda: la pantalla no se congela).
+     * quiet: si falla no avisa y ofrece "Guardar como".
+     */
+    private static void write(MotionActivity a, Uri u, boolean quiet) {
+        final DocIO.Capture cap = DocIO.capture(a.doc(), null);
+        final java.util.List<String[]> parts = parts(a);
+        final Context app = a.getApplicationContext();
+        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        final long seq = a.fileSeq();
+        new Thread(() -> {
+            boolean ok;
+            try { zip(app, u, cap, parts); ok = true; } catch (Throwable e) { ok = false; }
+            final boolean r = ok;
+            main.post(() -> {
+                if (r) {
+                    remember(a, u);
+                    if (seq == a.fileSeq()) a.savedToFile();
+                    Ui.toast(a, "Guardado: " + a.prefs().getString("docName", ""));
+                } else if (quiet) saveAs(a);
+                else Ui.toast(a, "No se pudo guardar");
+            });
+        }, "dm-guardar").start();
     }
 
     /**
@@ -127,14 +149,14 @@ final class Files {
     static void autoWrite(MotionActivity a, java.util.function.Consumer<Boolean> done) {
         String uri = a.prefs().getString("docUri", null);
         if (uri == null) { done.accept(false); return; }
-        final byte[] json = a.doc().toJsonString(null).getBytes(StandardCharsets.UTF_8);
+        final DocIO.Capture json = DocIO.capture(a.doc(), null);
         final java.util.List<String[]> parts = parts(a);
         final Context app = a.getApplicationContext();
         final Uri u = Uri.parse(uri);
         final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         new Thread(() -> {
             boolean ok;
-            try { zip(app, u, json, parts); ok = true; } catch (Exception e) { ok = false; }
+            try { zip(app, u, json, parts); ok = true; } catch (Throwable e) { ok = false; }
             final boolean r = ok;
             main.post(() -> done.accept(r));
         }, "dm-guardar").start();
@@ -155,7 +177,7 @@ final class Files {
     }
 
     /** Uno a la vez (el guardado automático y el de la mano no se pisan). */
-    private static synchronized void zip(Context c, Uri u, byte[] json, java.util.List<String[]> parts) throws Exception {
+    private static synchronized void zip(Context c, Uri u, DocIO.Capture cap, java.util.List<String[]> parts) throws Exception {
         OutputStream os;
         try { os = c.getContentResolver().openOutputStream(u, "wt"); }
         catch (Exception e) { os = c.getContentResolver().openOutputStream(u, "w"); }
@@ -165,7 +187,9 @@ final class Files {
             z.write("DUAL Motion\nformato 1\n".getBytes(StandardCharsets.UTF_8));
             z.closeEntry();
             z.putNextEntry(new ZipEntry(DOC_ENTRY));
-            z.write(json);
+            java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(z, StandardCharsets.UTF_8), 1 << 16);
+            cap.writeTo(w); // de corrido, sin armar el texto entero
+            w.flush();
             z.closeEntry();
             byte[] buf = new byte[65536];
             for (String[] p : parts) {
@@ -180,7 +204,7 @@ final class Files {
     }
 
     /** Lee un .dmo (o un JSON suelto, por si acaso); los sonidos que trae quedan en la carpeta de sonidos. */
-    static JSONObject read(Context a, Uri u) {
+    static MDoc read(Context a, Uri u) {
         try (InputStream raw = a.getContentResolver().openInputStream(u)) {
             if (raw == null) return null;
             // se lee de corrido (sin cargar el archivo entero): un .dmo con sonidos largos puede pesar mucho
@@ -188,15 +212,14 @@ final class Files {
             in.mark(4);
             int first = in.read();
             in.reset();
-            if (first == '{') return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
-            JSONObject doc = null;
+            if (first == '{') return parse(in);
+            MDoc doc = null;
             try (ZipInputStream z = new ZipInputStream(in)) {
                 ZipEntry e;
                 while ((e = z.getNextEntry()) != null) {
                     String nm = e.getName();
                     if (DOC_ENTRY.equals(nm)) {
-                        JSONObject d = new JSONObject(new String(readAll(z), StandardCharsets.UTF_8));
-                        if (d.has("layers")) doc = d;
+                        doc = parse(new java.io.FilterInputStream(z) { @Override public void close() { } });
                     } else if (nm.startsWith("imagenes/") && nm.substring(9).matches("[a-z0-9]+\\.(png|jpg)")) {
                         java.io.File f = new java.io.File(Images.dir(a), nm.substring(9));
                         if (!f.isFile()) copyTo(z, f);
@@ -207,8 +230,14 @@ final class Files {
                 }
             }
             return doc;
-        } catch (Exception ignored) { }
+        } catch (Throwable ignored) { }
         return null;
+    }
+
+    private static MDoc parse(InputStream in) throws Exception {
+        MDoc d = new MDoc();
+        d.loadStream(new java.io.InputStreamReader(in, StandardCharsets.UTF_8));
+        return d;
     }
 
     private static void copyTo(InputStream in, java.io.File f) throws java.io.IOException {
@@ -220,14 +249,6 @@ final class Files {
         }
         //noinspection ResultOfMethodCallIgnored
         tmp.renameTo(f);
-    }
-
-    private static byte[] readAll(InputStream in) throws java.io.IOException {
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
-        byte[] buf = new byte[16384];
-        int n;
-        while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
-        return b.toByteArray();
     }
 
     static String displayName(Context a, Uri u) {

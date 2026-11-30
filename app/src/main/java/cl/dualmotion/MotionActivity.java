@@ -1633,6 +1633,22 @@ public final class MotionActivity extends Activity
     SharedPreferences prefs() { return prefs; }
 
     /** Carga un documento abierto (se puede deshacer). En el principal se le pide al extendido. */
+    /** Lo abierto desde un archivo (leído de corrido). En un solo teléfono pasa directo, sin armar el JSON. */
+    void loadDoc(MDoc nd) {
+        if (isSolo()) {
+            doc.replaceWith(nd);
+            journalN++;
+            ui.removeCallbacks(snapR);
+            ui.postDelayed(snapR, 300);
+            clampState();
+            docChanged();
+            stateChanged(null);
+            Sounds.warm(this, doc);
+            return;
+        }
+        loadDoc(nd.toJson());
+    }
+
     void loadDoc(JSONObject d) {
         if (isView()) { // primero viajan los sonidos que trae el archivo, después la orden
             org.json.JSONArray ss = d.optJSONArray("sounds");
@@ -2578,12 +2594,11 @@ public final class MotionActivity extends Activity
         ui.removeCallbacks(snapR);
         if (isView() || journalN == 0) return;
         final int ng = ++jgen;
-        String js;
-        try { js = doc.toJsonString(new JSONObject().put("_jgen", ng)); } catch (JSONException e) { return; }
-        final String json = js;
+        final DocIO.Capture cap;
+        try { cap = DocIO.capture(doc, new JSONObject().put("_jgen", ng)); } catch (JSONException e) { return; }
         journalN = 0;
         java.util.concurrent.Future<?> f = disk.submit(() -> {
-            writeAutosave(json);
+            writeAutosave(cap);
             if (journalW != null && journalWGen < ng) {
                 try { journalW.close(); } catch (Exception ignored) { }
                 journalW = null; journalWGen = -1;
@@ -2594,13 +2609,17 @@ public final class MotionActivity extends Activity
         if (wait) try { f.get(3, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception ignored) { }
     }
 
-    private void writeAutosave(String json) {
+    /** Escribe la foto de corrido (en el hilo de disco): nunca arma el documento entero como texto. */
+    private void writeAutosave(DocIO.Capture cap) {
         try {
             File tmp = new File(getFilesDir(), "actual.json.tmp");
-            try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(json.getBytes(StandardCharsets.UTF_8)); }
+            try (java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
+                    new FileOutputStream(tmp), StandardCharsets.UTF_8), 1 << 16)) {
+                cap.writeTo(w);
+            }
             //noinspection ResultOfMethodCallIgnored
             tmp.renameTo(autosaveFile());
-        } catch (Exception ignored) { }
+        } catch (Throwable ignored) { }
     }
 
     /** Números de los diarios que hay en la carpeta, de menor a mayor. */
@@ -2618,14 +2637,9 @@ public final class MotionActivity extends Activity
     private void loadAutosave() {
         File f = autosaveFile();
         int g0 = 0;
-        if (f.exists()) try (FileInputStream in = new FileInputStream(f)) {
-            byte[] b = new byte[(int) f.length()];
-            int n = 0;
-            while (n < b.length) { int r = in.read(b, n, b.length - n); if (r < 0) break; n += r; }
-            JSONObject d = new JSONObject(new String(b, 0, n, StandardCharsets.UTF_8));
-            g0 = d.optInt("_jgen", 0);
-            doc.load(d);
-        } catch (Exception ignored) { }
+        if (f.exists()) try (java.io.Reader in = new java.io.InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
+            g0 = doc.loadStream(in).optInt("_jgen", 0); // de corrido: un documento enorme no llena la memoria
+        } catch (Throwable ignored) { }
         jgen = g0;
         // lo que se hizo después de la última foto (también si la app se cayó), en orden
         int replayed = 0;
@@ -2651,6 +2665,8 @@ public final class MotionActivity extends Activity
     // ---- guardado automático en el archivo .dmo (principal o modo solo)
     private boolean fileDirty;
     private long fileSeq;
+
+    long fileSeq() { return fileSeq; }
 
     private boolean autoFile() { return prefs.getBoolean("autoFile", true); }
 

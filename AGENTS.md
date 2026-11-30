@@ -188,11 +188,16 @@ en los dos teléfonos.
   naranjo muestra dónde queda. Orden `moveKey {l,f,to}` (si ahí había un clave, lo reemplaza; mover el primero
   deja fotogramas vacíos antes). La barra de abajo lleva las teclas de Flash: "● F6", "○ F7", "F5 ＋" (insertar,
   o extender la capa hasta el cabezal si está más allá del final), "F5 －" (quitar).
-- Rendimiento: (1) deshacer y guardado usan `MDoc.toJsonString` / `Layer.toJsonString`, que arman el texto
-  reusando el JSON de cada forma (`Shape.jsonStr`, cacheado; `dirty()` lo borra). Cualquier cambio a una forma
-  que ya está en el documento debe hacerse sobre una copia o llamar a `dirty()`. Antes cada orden serializaba la
-  capa entera (con 300 trazos: ~90 ms por trazo en PC, 33× más lento). El deshacer tiene tope de memoria
-  (`MAX_UNDO_CHARS`, 24 M caracteres) además de 60 pasos. (2) La mesa guarda como imagen (tamaño de pantalla) lo
+- Documentos grandes (un usuario con 730+ fotogramas llegó a ~100 MB de JSON y la app se caía por memoria en un
+  Redmi 14C, 256 MB): NUNCA armar el documento entero como texto ni como árbol JSON. Guardar: `DocIO.capture`
+  (en el hilo de la pantalla: solo referencias a las formas y las cabeceras) + `Capture.writeTo(Writer)` en otro
+  hilo, de corrido al archivo (foto de recuperación y .dmo). Abrir: `DocIO.read` / `MDoc.loadStream(Reader)`, un
+  lector JSON propio que arma cada clave apenas la lee. Deshacer: `Step` guarda copias de la estructura
+  (`Layer.dup`, `Key.dup`, `Symbol.dup`) que apuntan a las mismas formas: regla, una forma que ya está en el
+  documento no se modifica (los cambios se hacen sobre `copy()`); los trozos de sonido sí se copian. 100 pasos.
+  Pendiente: `moFull` (al conectar dos teléfonos) y abrir desde el principal todavía mandan el documento como un
+  solo JSON.
+  (2) La mesa guarda como imagen (tamaño de pantalla) lo
   de abajo, la capa actual y lo de arriba (`StageView.buildCache`, 120 ms después de que cambie documento,
   fotograma, capa, zoom/posición, papel cebolla o llegue una imagen: `Images.gen`); cada cuadro pega las
   imágenes y dibuja en vivo solo el trazo/selección. La capa actual va en vivo si se está moviendo, borrando,
