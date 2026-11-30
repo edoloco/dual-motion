@@ -22,6 +22,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Exporta la animación a MP4: video H.264 dibujado fuera de pantalla (cada fotograma en la superficie del
@@ -38,27 +39,68 @@ final class Export {
 
     static volatile boolean cancel;
 
+    /** Una escena para exportar: su archivo (se abre de corrido al llegarle el turno), su largo y fps. */
+    static final class Src {
+        File file;
+        int frames, fps, w, h;
+    }
+
+    /**
+     * Exportar la escena que se edita: se escribe a un archivo aparte (de corrido, sin copiar el documento en
+     * memoria) y se exporta como una película de una escena.
+     */
     static void start(final Context c, MDoc src, final String name, final Listener l) {
+        final Movie m = new Movie();
+        Movie.Scene sc = new Movie.Scene();
+        sc.id = "x";
+        Movie.fill(sc, src);
+        m.scenes.add(sc); m.order.add("x"); m.cur = "x";
+        startMovie(c, m, src, null, name, l);
+    }
+
+    /**
+     * Exportar la película: las escenas en su orden, cada una abierta solo mientras se dibuja, con el sonido de
+     * todas más las pistas de música. live: la escena que se edita (se escribe a un archivo aparte);
+     * files: archivo de cada escena (por id).
+     */
+    static void startMovie(final Context c, final Movie m, MDoc live, java.util.Map<String, File> files,
+                           final String name, final Listener l) {
         cancel = false;
-        final JSONObject json = src.toJson();
-        final MDoc d = new MDoc();
-        d.load(json);
-        final Sounds.Plan plan = Sounds.plan(c, d, false); // solo lo ya cargado; abajo se completa
         Images.init(c);
+        final File liveFile = new File(c.getCacheDir(), "exportar-escena.json");
+        final DocIO.Capture cap = live == null ? null : DocIO.capture(live, null);
+        if (live != null) { Movie.Scene cs = m.current(); if (cs != null) Movie.fill(cs, live); }
+        final ArrayList<Src> srcs = new ArrayList<>();
+        for (String id : m.order) {
+            Movie.Scene s = m.scene(id);
+            if (s == null) continue;
+            Src x = new Src();
+            x.file = id.equals(m.cur) || files == null ? liveFile : files.get(id);
+            x.frames = s.frames; x.fps = s.fps; x.w = s.w; x.h = s.h;
+            if (x.file != null) srcs.add(x);
+        }
         new Thread(() -> {
             File tmp = new File(c.getCacheDir(), "exportar.mp4");
             try {
-                Sounds.Plan p = d.hasAudio() ? Sounds.plan(c, d, true) : plan;
-                for (MDoc.Image im : d.images) Images.getNow(d, im.id); // las imágenes, listas antes de dibujar
-                encode(d, p, tmp, l);
+                if (cap != null) try (java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
+                        new java.io.FileOutputStream(liveFile), java.nio.charset.StandardCharsets.UTF_8), 1 << 16)) {
+                    cap.writeTo(w);
+                }
+                if (srcs.isEmpty()) throw new Exception("La película no tiene escenas");
+                Sounds.Plan p = Movie.plan(c, m, true);
+                encode(srcs, p, tmp, l);
                 if (cancel) throw new Exception("Cancelado");
                 Uri u = publish(c, tmp, name);
                 l.finished(u, null);
             } catch (Exception e) {
                 l.finished(null, e.getMessage() != null ? e.getMessage() : "error al codificar");
+            } catch (OutOfMemoryError e) {
+                l.finished(null, "falta memoria (divide la escena más pesada)");
             } finally {
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
+                //noinspection ResultOfMethodCallIgnored
+                liveFile.delete();
             }
         }, "dm-exportar").start();
     }
@@ -66,12 +108,14 @@ final class Export {
     // ---------------------------------------------------------------- codificar
     private static final class Sample { byte[] data; long pts; int flags; }
 
-    private static void encode(MDoc d, Sounds.Plan plan, File out, Listener l) throws Exception {
-        // tamaño par y como mucho 1920 de ancho (los codificadores lo piden así)
-        float sc = Math.min(1f, 1920f / Math.max(d.w, d.h));
-        int W = Math.max(16, Math.round(d.w * sc / 2) * 2), H = Math.max(16, Math.round(d.h * sc / 2) * 2);
-        int frames = d.length(), fps = d.fps;
-        long durUs = frames * 1_000_000L / fps;
+    private static void encode(List<Src> srcs, Sounds.Plan plan, File out, Listener l) throws Exception {
+        // tamaño par y como mucho 1920 de ancho (los codificadores lo piden así); el de la primera escena
+        Src s0 = srcs.get(0);
+        float sc = Math.min(1f, 1920f / Math.max(s0.w, s0.h));
+        int W = Math.max(16, Math.round(s0.w * sc / 2) * 2), H = Math.max(16, Math.round(s0.h * sc / 2) * 2);
+        int frames = 0, fps = 1;
+        long durUs = 0;
+        for (Src s : srcs) { frames += s.frames; fps = Math.max(fps, s.fps); durUs += s.frames * 1_000_000L / s.fps; }
 
         // 1) sonido completo a AAC (en memoria: es poco)
         ArrayList<Sample> audio = new ArrayList<>();
@@ -96,16 +140,28 @@ final class Export {
         Canvas c = new Canvas(bmp);
         try {
             gl = new Gl(surface, W, H);
-            for (int f = 0; f < frames && !cancel; f++) {
-                c.drawColor(0xFFFFFFFF);
-                c.save();
-                c.scale(W / (float) d.w, H / (float) d.h);
-                Render.frame(c, d, f, true, false, 1);
-                c.restore();
-                // cada fotograma lleva su tiempo exacto (f / fps): el codificador no se salta ninguno ni corre
-                gl.draw(bmp, f * 1_000_000_000L / fps);
-                drain(enc, mux, tracks, started, audioFmt, audio, last, false);
-                if (l != null && (f % 4 == 0 || f == frames - 1)) l.progress(f + 1, frames);
+            android.graphics.Paint white = new android.graphics.Paint();
+            white.setColor(0xFFFFFFFF);
+            android.graphics.RectF box = new android.graphics.RectF(0, 0, W, H);
+            long t0 = 0; // ns donde empieza la escena
+            int done = 0;
+            for (Src s : srcs) {
+                if (cancel) break;
+                MDoc d = new MDoc(); // cada escena se abre solo mientras se dibuja
+                try (java.io.Reader r = new java.io.InputStreamReader(new java.io.FileInputStream(s.file),
+                        java.nio.charset.StandardCharsets.UTF_8)) { d.loadStream(r); }
+                for (MDoc.Image im : d.images) Images.getNow(d, im.id); // las imágenes, listas antes de dibujar
+                int n = Math.min(s.frames, d.length());
+                for (int f = 0; f < s.frames && !cancel; f++) {
+                    c.drawColor(0xFF000000);
+                    Render.fitted(c, d, Math.min(f, n - 1), box, white);
+                    // cada fotograma lleva su tiempo exacto (f / fps): el codificador no se salta ninguno ni corre
+                    gl.draw(bmp, t0 + f * 1_000_000_000L / s.fps);
+                    drain(enc, mux, tracks, started, audioFmt, audio, last, false);
+                    done++;
+                    if (l != null && (done % 4 == 0 || done == frames)) l.progress(done, frames);
+                }
+                t0 += s.frames * 1_000_000_000L / s.fps;
             }
             enc.signalEndOfInputStream();
             drain(enc, mux, tracks, started, audioFmt, audio, last, true);

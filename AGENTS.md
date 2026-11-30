@@ -188,6 +188,30 @@ en los dos teléfonos.
   naranjo muestra dónde queda. Orden `moveKey {l,f,to}` (si ahí había un clave, lo reemplaza; mover el primero
   deja fotogramas vacíos antes). La barra de abajo lleva las teclas de Flash: "● F6", "○ F7", "F5 ＋" (insertar,
   o extender la capa hasta el cabezal si está más allá del final), "F5 －" (quitar).
+- Escenas / película (como Flash 8; `Movie`, sección "escenas" de `MotionActivity`): la película es una lista
+  de escenas (`Movie.scenes`, las "disponibles"), su orden de reproducción (`Movie.order`; una escena puede
+  quedar fuera) y pistas de música (`Movie.tracks`, ms desde el comienzo de la película). SOLO la escena que se
+  edita está en memoria (es `doc`); cada escena vive en `escenas/ID.json` (+ miniatura `ID.jpg`) en el dueño
+  (extendido o solo), con índice `pelicula.json` (ficha de cada escena: largo, fps, tamaño, peso estimado,
+  `rev`, y sus sonidos para armar el plan de audio sin abrirla). La foto de recuperación ES el archivo de la
+  escena actual (el viejo `actual.json` se migra a la escena 1). Cambiar de escena: se guarda la que se deja
+  (`snapshot(true)`, miniatura) y se abre la otra de corrido (`loadSceneDoc`); símbolos, sonidos e imágenes son
+  de toda la película (pasan a la escena abierta; la versión del símbolo de la escena que se deja gana).
+  Mensajes: principal→dueño `moScene {a:{a: open|new|dup|del|rename|order|split|trackAdd|trackClip|trackDel|
+  thumbs|adopt|newMovie, …}}`, `moScnReq {id}`; dueño→principal `moProj {p}` (índice), `moThumb {id, d}`,
+  `moFile {k, id, rev, i, n, d}` (`FileXfer`: escenas al principal "scn", al dueño "put"/"putThumb"). El
+  principal guarda copias en cache/escenas y las pide solo cuando hace falta (`withScenes`: ver o exportar la
+  película, guardar el .dmo); `uid` de la película invalida copias viejas. Administrador: tocar el nombre de la
+  escena (o ☰ › Escenas): tarjetas con miniatura, peso (barra: `Movie.weight` / `Movie.budget()` = 1/3 de la
+  memoria de la app; verde <50 %, amarilla <80 %, roja; aviso al pasar 80 %), ＋ nueva, ✕ borrar, mantener para
+  renombrar/duplicar/sacar de la película; "Dividir en el fotograma N" (`splitSceneOwner`: la parte de después
+  se arma aparte con `MDoc.dropBefore` y esta escena termina con la orden `trimEnd`); línea de tiempo de la
+  película (mover antes/después); pistas (arrastrar trozos, volumen, empieza en…). "Ver película"
+  (`playMovie`): a pantalla completa en el principal, escena por escena, abriendo la siguiente en otro hilo
+  (máx. 2 en memoria), sonido = `Movie.plan` (escenas corridas + pistas). Exportar video = la película
+  (`Export.startMovie`: cada escena se abre solo mientras se dibuja; tiempos continuos; tamaño de la primera).
+  .dmo: documento.json (escena actual) + pelicula.json + escenas/ID.json|jpg + sonidos (también de pistas) +
+  imágenes; un .dmo de antes se abre como película de una escena. Nuevo documento = película nueva.
 - Documentos grandes (un usuario con 730+ fotogramas llegó a ~100 MB de JSON y la app se caía por memoria en un
   Redmi 14C, 256 MB): NUNCA armar el documento entero como texto ni como árbol JSON. Guardar: `DocIO.capture`
   (en el hilo de la pantalla: solo referencias a las formas y las cabeceras) + `Capture.writeTo(Writer)` en otro

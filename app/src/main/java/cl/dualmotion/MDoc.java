@@ -860,6 +860,13 @@ public final class MDoc {
             case "undo": return undoRedo(undo, redo);
             case "redo": return undoRedo(redo, undo);
             case "new": push(-1); reset(); return true;
+            case "trimEnd": { // dividir escena: esta escena termina antes del fotograma f (lo de después pasó a otra)
+                int f = m.optInt("f");
+                if (!sy.isEmpty() || f <= 0 || f >= length()) return false;
+                push(-1);
+                trimEnd(f);
+                return true;
+            }
             case "load": push(-1); loadInto(m.getJSONObject("doc")); return true;
             case "fps": {
                 int v = clamp(m.optInt("v", fps), 1, 60);
@@ -1342,6 +1349,60 @@ public final class MDoc {
             c.put("keys", ks);
             return c;
         } catch (JSONException e) { return null; }
+    }
+
+    // ---------------------------------------------------------------- dividir una escena en dos
+    /** La escena termina antes de f: se borra lo de f en adelante (las interpolaciones cortadas quedan con un
+     *  clave en f-1 con lo que se veía, así el final no cambia). Los sonidos se cortan en ese punto. */
+    void trimEnd(int f) {
+        int ms = (int) ((long) f * 1000 / fps);
+        for (Layer L : layers) {
+            if (L.audio) {
+                for (int i = L.clips.size() - 1; i >= 0; i--) {
+                    Clip c = L.clips.get(i);
+                    if (c.at >= ms) L.clips.remove(i);
+                    else if (c.end() > ms) { Clip n = c.copy(); n.len = ms - c.at; L.clips.set(i, n); }
+                }
+                continue;
+            }
+            if (f - 1 < L.len) {
+                Pose ps = pose(L, f - 1);
+                if (ps != null && ps.tweening) keepAt(L, f - 1);
+            }
+            while (!L.keys.isEmpty() && L.keys.lastKey() >= f) L.keys.remove(L.keys.lastKey());
+            if (L.keys.isEmpty()) L.keys.put(0, new Key());
+            L.len = Math.max(1, Math.min(L.len, f));
+            Key last = L.keys.lastEntry().getValue();
+            last.tween = false; // ya no tiene a qué clave llegar
+        }
+    }
+
+    /** La escena empieza en f: lo de antes se borra y todo se corre al fotograma 1 (en f queda un clave con lo
+     *  que se veía ahí). Los sonidos que ya iban sonando siguen desde ese punto. */
+    void dropBefore(int f) {
+        if (f <= 0) return;
+        int ms = (int) ((long) f * 1000 / fps);
+        for (Layer L : layers) {
+            if (L.audio) {
+                for (int i = L.clips.size() - 1; i >= 0; i--) {
+                    Clip c = L.clips.get(i).copy();
+                    if (c.end() <= ms) { L.clips.remove(i); continue; }
+                    if (c.at < ms) { int d = ms - c.at; c.in += d; c.len -= d; c.at = 0; }
+                    else c.at -= ms;
+                    L.clips.set(i, c);
+                }
+                continue;
+            }
+            if (L.len <= f) { L.keys.clear(); L.keys.put(0, new Key()); L.len = 1; continue; }
+            keepAt(L, f);
+            TreeMap<Integer, Key> nk = new TreeMap<>();
+            for (Map.Entry<Integer, Key> e : L.keys.entrySet()) if (e.getKey() >= f) nk.put(e.getKey() - f, e.getValue());
+            L.keys.clear();
+            L.keys.putAll(nk);
+            if (!L.keys.containsKey(0)) L.keys.put(0, new Key());
+            L.len = L.len - f;
+        }
+        version++;
     }
 
     /** Clave en g con lo que se ve ahí (si no lo hay), para que lo de después de un pegado no cambie. */

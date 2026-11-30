@@ -35,7 +35,10 @@ final class Files {
     /** Guardar (en el mismo archivo si ya tiene uno) o Guardar como… */
     static void save(MotionActivity a, boolean as) {
         String uri = a.prefs().getString("docUri", null);
-        if (!as && uri != null) { write(a, Uri.parse(uri), true); return; } // si falla, ofrece "Guardar como"
+        if (!as && uri != null) { // si falla, ofrece "Guardar como"
+            a.withScenes(a.allSceneIds(), false, () -> write(a, Uri.parse(uri), true));
+            return;
+        }
         saveAs(a);
     }
 
@@ -95,18 +98,18 @@ final class Files {
                     Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         } catch (Exception ignored) { }
         if (req == REQ_SAVE) {
-            write(a, u, false);
+            a.withScenes(a.allSceneIds(), false, () -> write(a, u, false));
         } else {
             Ui.toast(a, "Abriendo…");
             final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
             final Context app = a.getApplicationContext();
             new Thread(() -> { // se lee en otro hilo y de corrido: un archivo grande no congela ni llena la memoria
-                MDoc d = read(app, u);
+                Opened d = read(app, u);
                 main.post(() -> {
                     if (a.isFinishing()) return;
                     if (d == null) { Ui.toast(a, "No se pudo abrir: no es un archivo de DUAL Motion (o es demasiado grande)"); return; }
                     remember(a, u);
-                    a.loadDoc(d);
+                    a.loadOpened(d);
                     Ui.toast(a, "Abierto: " + a.prefs().getString("docName", ""));
                 });
             }, "dm-abrir").start();
@@ -124,12 +127,13 @@ final class Files {
     private static void write(MotionActivity a, Uri u, boolean quiet) {
         final DocIO.Capture cap = DocIO.capture(a.doc(), null);
         final java.util.List<String[]> parts = parts(a);
+        final String movie = a.movieForSave();
         final Context app = a.getApplicationContext();
         final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         final long seq = a.fileSeq();
         new Thread(() -> {
             boolean ok;
-            try { zip(app, u, cap, parts); ok = true; } catch (Throwable e) { ok = false; }
+            try { zip(app, u, cap, parts, movie); ok = true; } catch (Throwable e) { ok = false; }
             final boolean r = ok;
             main.post(() -> {
                 if (r) {
@@ -149,14 +153,20 @@ final class Files {
     static void autoWrite(MotionActivity a, java.util.function.Consumer<Boolean> done) {
         String uri = a.prefs().getString("docUri", null);
         if (uri == null) { done.accept(false); return; }
+        if (!a.missingScenes(a.allSceneIds()).isEmpty()) { // faltan copias de escenas: se piden y se guarda después
+            a.withScenes(a.allSceneIds(), true, () -> { });
+            done.accept(false);
+            return;
+        }
         final DocIO.Capture json = DocIO.capture(a.doc(), null);
         final java.util.List<String[]> parts = parts(a);
+        final String movie = a.movieForSave();
         final Context app = a.getApplicationContext();
         final Uri u = Uri.parse(uri);
         final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         new Thread(() -> {
             boolean ok;
-            try { zip(app, u, json, parts); ok = true; } catch (Throwable e) { ok = false; }
+            try { zip(app, u, json, parts, movie); ok = true; } catch (Throwable e) { ok = false; }
             final boolean r = ok;
             main.post(() -> done.accept(r));
         }, "dm-guardar").start();
@@ -173,11 +183,24 @@ final class Files {
             java.io.File f = Images.file(a, im.id, im.ext);
             if (f.isFile()) l.add(new String[]{"imagenes/" + im.id + "." + im.ext, f.getPath()});
         }
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (MDoc.Sound snd : a.doc().sounds) seen.add(snd.id);
+        for (MDoc.Sound snd : a.movie.trackSounds()) { // la música de las pistas
+            java.io.File f = Sounds.file(a, snd.id, snd.ext);
+            if (seen.add(snd.id) && f.isFile()) l.add(new String[]{"sonidos/" + snd.id + "." + snd.ext, f.getPath()});
+        }
+        for (Movie.Scene s : a.movie.scenes) { // las otras escenas (la actual va en documento.json)
+            java.io.File t = a.thumbSrcFile(s.id);
+            if (t.isFile()) l.add(new String[]{"escenas/" + s.id + ".jpg", t.getPath()});
+            if (s.id.equals(a.movie.cur)) continue;
+            java.io.File f = a.sceneSrcFile(s.id);
+            if (f.isFile()) l.add(new String[]{"escenas/" + s.id + ".json", f.getPath()});
+        }
         return l;
     }
 
     /** Uno a la vez (el guardado automático y el de la mano no se pisan). */
-    private static synchronized void zip(Context c, Uri u, DocIO.Capture cap, java.util.List<String[]> parts) throws Exception {
+    private static synchronized void zip(Context c, Uri u, DocIO.Capture cap, java.util.List<String[]> parts, String movie) throws Exception {
         OutputStream os;
         try { os = c.getContentResolver().openOutputStream(u, "wt"); }
         catch (Exception e) { os = c.getContentResolver().openOutputStream(u, "w"); }
@@ -191,6 +214,11 @@ final class Files {
             cap.writeTo(w); // de corrido, sin armar el texto entero
             w.flush();
             z.closeEntry();
+            if (movie != null) { // las escenas y su orden (la película)
+                z.putNextEntry(new ZipEntry("pelicula.json"));
+                z.write(movie.getBytes(StandardCharsets.UTF_8));
+                z.closeEntry();
+            }
             byte[] buf = new byte[65536];
             for (String[] p : parts) {
                 z.putNextEntry(new ZipEntry(p[0]));
@@ -204,7 +232,15 @@ final class Files {
     }
 
     /** Lee un .dmo (o un JSON suelto, por si acaso); los sonidos que trae quedan en la carpeta de sonidos. */
-    static MDoc read(Context a, Uri u) {
+    /** Lo que trae un .dmo: la escena actual, el índice de la película (o null si es de antes) y la carpeta donde
+     *  quedaron los archivos de las otras escenas. */
+    static final class Opened {
+        MDoc doc;
+        JSONObject movie;
+        java.io.File dir;
+    }
+
+    static Opened read(Context a, Uri u) {
         try (InputStream raw = a.getContentResolver().openInputStream(u)) {
             if (raw == null) return null;
             // se lee de corrido (sin cargar el archivo entero): un .dmo con sonidos largos puede pesar mucho
@@ -212,7 +248,14 @@ final class Files {
             in.mark(4);
             int first = in.read();
             in.reset();
-            if (first == '{') return parse(in);
+            Opened o = new Opened();
+            o.dir = new java.io.File(a.getCacheDir(), "abrir");
+            java.io.File[] old = o.dir.listFiles();
+            if (old != null) for (java.io.File f : old) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            //noinspection ResultOfMethodCallIgnored
+            o.dir.mkdirs();
+            if (first == '{') { o.doc = parse(in); return o; }
             MDoc doc = null;
             try (ZipInputStream z = new ZipInputStream(in)) {
                 ZipEntry e;
@@ -220,6 +263,14 @@ final class Files {
                     String nm = e.getName();
                     if (DOC_ENTRY.equals(nm)) {
                         doc = parse(new java.io.FilterInputStream(z) { @Override public void close() { } });
+                    } else if ("pelicula.json".equals(nm)) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = z.read(buf)) > 0) bo.write(buf, 0, n);
+                        o.movie = new JSONObject(bo.toString("UTF-8"));
+                    } else if (nm.startsWith("escenas/") && nm.substring(8).matches("[a-z0-9]{1,24}\\.(json|jpg)")) {
+                        copyTo(z, new java.io.File(o.dir, nm.substring(8)));
                     } else if (nm.startsWith("imagenes/") && nm.substring(9).matches("[a-z0-9]+\\.(png|jpg)")) {
                         java.io.File f = new java.io.File(Images.dir(a), nm.substring(9));
                         if (!f.isFile()) copyTo(z, f);
@@ -229,7 +280,9 @@ final class Files {
                     }
                 }
             }
-            return doc;
+            if (doc == null) return null;
+            o.doc = doc;
+            return o;
         } catch (Throwable ignored) { }
         return null;
     }
