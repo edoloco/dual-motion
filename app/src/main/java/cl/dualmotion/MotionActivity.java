@@ -1497,6 +1497,7 @@ public final class MotionActivity extends Activity
 
     /** Acciones sobre la selección, que vive en la mesa (extendido). */
     private void cmd(String c) {
+        if (c.startsWith("pick:")) { if (!isEdit()) pickHere(c.substring(5)); return; }
         if (stage != null) {
             switch (c) {
                 case "delSel": stage.deleteSelection(); break;
@@ -1689,8 +1690,32 @@ public final class MotionActivity extends Activity
         request(op("load", "doc", d));
     }
 
+    // ================================================================ elegir archivos
+    /**
+     * Con dos teléfonos, los archivos (sonidos, música, imágenes) se eligen SIEMPRE en el principal: ahí están
+     * los del usuario. Si el botón se tocó en el extendido, se le pide al principal que abra el selector.
+     * Devuelve true si se mandó a pedir.
+     */
+    private boolean pickOnPrincipal(String what) {
+        if (!isEdit()) return false;
+        if (!connected) { Ui.toast(this, "Sin conexión con el principal (los archivos se eligen ahí)"); return true; }
+        send("moCmd", "c", "pick:" + what);
+        Ui.toast(this, "Elige el archivo en el teléfono de arriba");
+        return true;
+    }
+
+    /** El selector, abierto aquí (principal o solo). */
+    private void pickHere(String what) {
+        switch (what) {
+            case "audio": addSound(); break;
+            case "track": soundForTrack = true; Files.pickAudio(this); break;
+            case "image": addImage(); break;
+        }
+    }
+
     // ================================================================ sonido
     @Override public void addSound() {
+        if (pickOnPrincipal("audio")) return;
         if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
         if (st.inSymbol()) { Ui.toast(this, "El sonido va en la escena: sal del símbolo primero"); return; }
         Files.pickAudio(this);
@@ -1747,7 +1772,7 @@ public final class MotionActivity extends Activity
 
     // ================================================================ imagen (siempre se elige en el principal)
     private void addImage() {
-        if (isEdit()) { Ui.toast(this, "La imagen se importa desde el principal (☰ › Importar imagen)"); return; }
+        if (pickOnPrincipal("image")) return;
         if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
         MDoc.Layer L = lay(st.layer);
         if (L == null || L.audio) { Ui.toast(this, "Elige una capa de dibujo"); return; }
@@ -3214,6 +3239,7 @@ public final class MotionActivity extends Activity
                 + "moverlo · tócalo para el volumen o quitarlo"));
         for (int t = 0; t < movie.tracks.length(); t++) b.addView(trackRow(t));
         b.addView(pill("＋  Agregar música", Ui.ORANGE, () -> {
+            if (pickOnPrincipal("track")) return; // se elige arriba, en el principal
             if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
             soundForTrack = true;
             Files.pickAudio(this);

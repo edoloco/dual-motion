@@ -212,8 +212,11 @@ en los dos teléfonos.
   (`Export.startMovie`: cada escena se abre solo mientras se dibuja; tiempos continuos; tamaño de la primera).
   Con dos teléfonos el administrador se reparte (`moScenesUi {on}`, se abre y cierra en los dos): en el
   principal las escenas disponibles (`buildScenesTop`, más ver/exportar); en el extendido la línea de tiempo de
-  la película y las pistas (`buildScenesBottom`; ahí "Agregar música" importa en el extendido y manda el
-  archivo al principal; "Ver película" manda `moCmd playMovie` al principal). En solo, todo junto.
+  la película y las pistas (`buildScenesBottom`; "Ver película" manda `moCmd playMovie` al principal). En
+  solo, todo junto.
+- Regla: con dos teléfonos los archivos (sonido, música de pistas, imagen; abrir/guardar) se eligen SIEMPRE en
+  el principal. Un botón tocado en el extendido llama `pickOnPrincipal(qué)` → `moCmd {c:"pick:audio|track|
+  image"}` y el principal abre el selector (`pickHere`); el archivo luego viaja al extendido.
   .dmo: documento.json (escena actual) + pelicula.json + escenas/ID.json|jpg + sonidos (también de pistas) +
   imágenes; un .dmo de antes se abre como película de una escena. Nuevo documento = película nueva.
 - Documentos grandes (un usuario con 730+ fotogramas llegó a ~100 MB de JSON y la app se caía por memoria en un
