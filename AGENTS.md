@@ -210,6 +210,10 @@ en los dos teléfonos.
   (`playMovie`): a pantalla completa en el principal, escena por escena, abriendo la siguiente en otro hilo
   (máx. 2 en memoria), sonido = `Movie.plan` (escenas corridas + pistas). Exportar video = la película
   (`Export.startMovie`: cada escena se abre solo mientras se dibuja; tiempos continuos; tamaño de la primera).
+  Con dos teléfonos el administrador se reparte (`moScenesUi {on}`, se abre y cierra en los dos): en el
+  principal las escenas disponibles (`buildScenesTop`, más ver/exportar); en el extendido la línea de tiempo de
+  la película y las pistas (`buildScenesBottom`; ahí "Agregar música" importa en el extendido y manda el
+  archivo al principal; "Ver película" manda `moCmd playMovie` al principal). En solo, todo junto.
   .dmo: documento.json (escena actual) + pelicula.json + escenas/ID.json|jpg + sonidos (también de pistas) +
   imágenes; un .dmo de antes se abre como película de una escena. Nuevo documento = película nueva.
 - Documentos grandes (un usuario con 730+ fotogramas llegó a ~100 MB de JSON y la app se caía por memoria en un

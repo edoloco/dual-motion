@@ -1510,9 +1510,10 @@ public final class MotionActivity extends Activity
                 case "loop2": stage.setInstLoop(2, -1); break;
                 case "breakSym": stage.breakApart(); break;
             }
-            if (!"playHere".equals(c)) return;
+            if (!"playHere".equals(c) && !"playMovie".equals(c)) return;
         }
         if ("playHere".equals(c)) { if (!isEdit()) playHere(); return; }
+        if ("playMovie".equals(c)) { if (!isEdit()) playMovie(); return; }
         if (!connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
         send("moCmd", "c", c);
     }
@@ -1608,6 +1609,7 @@ public final class MotionActivity extends Activity
             case "moScene": if (!isView()) sceneAction(m.optJSONObject("a")); break;
             case "moScnReq": if (!isView()) sendSceneFile(m.optString("id")); break;
             case "moProj": if (isView()) gotProj(m.optJSONObject("p")); break;
+            case "moScenesUi": scenesUi(m.optBoolean("on")); break;
             case "moThumb": if (isView()) gotThumb(m.optString("id"), m.optString("d")); break;
             case "moFile": gotFile(m); break;
             case "moReq": {
@@ -1699,7 +1701,7 @@ public final class MotionActivity extends Activity
         Ui.toast(this, "Cargando el sonido… (uno de varios minutos puede tardar un rato)");
         Sounds.importUri(this, u, (snd, err) -> {
             if (snd == null) { Ui.toast(this, "No se pudo cargar el sonido: " + err); return; }
-            if (isView()) Sounds.sendFile(this, snd.id, snd.ext); // el archivo viaja antes que las órdenes
+            if (!isSolo()) Sounds.sendFile(this, snd.id, snd.ext); // el archivo viaja al otro teléfono antes que las órdenes
             if (soundForTrack) { soundForTrack = false; addTrack(snd); return; }
             request(op("sndAdd", "id", snd.id, "name", snd.name, "ext", snd.ext, "dur", snd.dur));
             if (st.frame == 0) { placeSound(snd, 0); return; }
@@ -2626,7 +2628,7 @@ public final class MotionActivity extends Activity
 
     private void sendProj() {
         if (isEdit()) send("moProj", "p", movie.toJson());
-        else if (isSolo()) refreshScenes();
+        refreshScenes();
     }
 
     private void warnIfHeavy(Movie.Scene cs) {
@@ -3067,9 +3069,14 @@ public final class MotionActivity extends Activity
     private FrameLayout scenesLayer;
     private LinearLayout scenesBody;
 
+    /**
+     * Abre el administrador. Con dos teléfonos se reparte: en el principal, las escenas disponibles; en el
+     * extendido (abajo), la línea de tiempo de la película y las pistas de música (moScenesUi). En un solo
+     * teléfono va todo junto.
+     */
     void openScenes() {
-        if (isEdit()) return;
-        if (st.inSymbol()) exitSymbol();
+        if (st.inSymbol() && !isEdit()) exitSymbol();
+        if (isView() && connected) send("moScenesUi", "on", true);
         if (scenesLayer == null) {
             scenesLayer = new FrameLayout(this);
             scenesLayer.setBackgroundColor(0xFFEEF1F4);
@@ -3085,15 +3092,30 @@ public final class MotionActivity extends Activity
         }
         scenesLayer.setVisibility(View.VISIBLE);
         scenesLayer.bringToFront();
-        if (isSolo()) makeThumb(); else sceneReq(sa("thumbs"));
-        if (isSolo()) { Movie.Scene cs = movie.current(); if (cs != null) Movie.fill(cs, doc); }
+        if (isView()) sceneReq(sa("thumbs"));
+        else { makeThumb(); Movie.Scene cs = movie.current(); if (cs != null) Movie.fill(cs, doc); }
         refreshScenes();
     }
 
-    private void closeScenes() {
+    /** Cierra el administrador (en los dos teléfonos). */
+    private void closeScenes() { closeScenes(true); }
+
+    private void closeScenes(boolean tell) {
         if (scenesLayer != null) scenesLayer.setVisibility(View.GONE);
+        if (tell && !isSolo() && connected) send("moScenesUi", "on", false);
         refreshAll();
     }
+
+    /** El otro teléfono abrió o cerró el administrador. */
+    private void scenesUi(boolean on) {
+        if (on && isEdit()) { if (!scenesOpen()) openScenes(); }
+        else if (!on && scenesOpen()) closeScenes(false);
+    }
+
+    /** Qué partes del administrador van en este teléfono. */
+    private boolean showScenesTop() { return !isEdit(); }
+
+    private boolean showScenesBottom() { return isSolo() || isEdit() || !connected; }
 
     private boolean scenesOpen() { return scenesLayer != null && scenesLayer.getVisibility() == View.VISIBLE; }
 
@@ -3113,7 +3135,7 @@ public final class MotionActivity extends Activity
         // encabezado
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.label(this, "🎬  Escenas de la película", 18, Ui.INK);
+        TextView title = Ui.label(this, showScenesTop() ? "🎬  Escenas de la película" : "🎞  Línea de tiempo de la película", 18, Ui.INK);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         head.addView(new Ui.AeroClose(this, this::closeScenes), lpMargins(dp(34), dp(34), dp(8), 0, 0, 0));
@@ -3121,13 +3143,22 @@ public final class MotionActivity extends Activity
         // botones de la película
         LinearLayout acts = new LinearLayout(this);
         acts.setPadding(0, dp(8), 0, dp(4));
-        acts.addView(pill("▶  Ver película", Ui.GREEN, this::playMovie), lpMargins(-2, dp(40), 0, 0, dp(8), 0));
-        acts.addView(pill("⤓  Exportar video", Ui.BLUE, () -> { closeScenes(); exportVideo(); }), lpMargins(-2, dp(40), 0, 0, dp(8), 0));
+        if (!isEdit()) { // ver y exportar: en el principal (la vista previa va a pantalla completa arriba)
+            acts.addView(pill("▶  Ver película", Ui.GREEN, this::playMovie), lpMargins(-2, dp(40), 0, 0, dp(8), 0));
+            acts.addView(pill("⤓  Exportar video", Ui.BLUE, () -> { closeScenes(); exportVideo(); }), lpMargins(-2, dp(40), 0, 0, dp(8), 0));
+        } else acts.addView(pill("▶  Ver película (arriba)", Ui.GREEN, () -> send("moCmd", "c", "playMovie")),
+                lpMargins(-2, dp(40), 0, 0, dp(8), 0));
         TextView tot = Ui.label(this, "Duración " + clock(movie.totalMs()), 13, 0xFF555555);
         tot.setGravity(Gravity.CENTER_VERTICAL);
         acts.addView(tot, new LinearLayout.LayoutParams(-2, dp(40)));
         b.addView(acts);
+        if (showScenesTop()) buildScenesTop(b);
+        if (showScenesBottom()) buildScenesBottom(b);
+        else b.addView(section("Línea de tiempo de la película", "Está abajo, en el extendido: ahí se ordenan las escenas "
+                + "y se ponen las pistas de música"));
+    }
 
+    private void buildScenesTop(LinearLayout b) {
         // ---- escenas disponibles
         b.addView(section("Escenas disponibles", "Toca una para editarla · mantén presionado para renombrar, duplicar o "
                 + "sacarla de la película · la barra dice cuánto pesa en este teléfono"));
@@ -3160,6 +3191,9 @@ public final class MotionActivity extends Activity
             b.addView(split, lpMargins(-2, dp(40), 0, dp(2), 0, dp(6)));
         }
 
+    }
+
+    private void buildScenesBottom(LinearLayout b) {
         // ---- la película (orden)
         b.addView(section("Línea de tiempo de la película", "Se reproducen en este orden · toca una para moverla o sacarla"));
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
