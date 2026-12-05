@@ -220,6 +220,19 @@ en los dos teléfonos.
   `performClick`, mantener sin mover = `performLongClick` (menú).
 - Transformación libre: manija redonda de giro (⟳) sobre el lado de arriba del cuadro (`rotHandle`), muestra
   los grados mientras gira y se pega cada 15° al pasar cerca (±3°).
+- Cubo de pintura (`Fill`): (1) el relleno se mete bajo las líneas hasta la mitad de la línea más delgada
+  (`underPx`, 2–10 px), solo sobre lo que no es la zona tocada: así no quedan rendijas ni cuñas blancas en las
+  esquinas por el borde suavizado; (2) `absorbPockets` suma los bolsillos chicos y cerrados que dejan los trazos
+  a mano al cruzarse en una esquina; (3) con huecos cerrados, la zona se devuelve de a un píxel por la franja
+  pegada a las líneas (llega al fondo de las puntas sin salir por el hueco); (4) en la mesa, un toque que se
+  movió un poco igual pinta (hasta 24 dp, en el punto donde se tocó) y, si la pintura se escapa, se reintenta
+  cerrando huecos de 3, 6 y 10 dp (como "cerrar huecos pequeños" de Flash) antes de avisar.
+- GIF animado (`GifReader`, Java puro, probado píxel a píxel contra Pillow: transparencia, desecho 2 y 3,
+  entrelazado, paletas locales, cuadros parciales): al importar una imagen que es GIF con varios cuadros, cada
+  cuadro se guarda como PNG de la biblioteca (uno por uno, máx. 400) y la orden `gifAdd {images, frames:[{img, o,
+  n}], name, at, f, x, y, w, h}` crea una capa nueva con un clave por cuadro desde el cabezal (cada cuadro dura lo
+  que en el GIF, a los fps del documento). Un GIF de un cuadro entra como imagen normal. `Images.sendFile` ahora
+  va en otro hilo, de a poco; el caché de imágenes suelta las menos usadas al pasar 1/6 de la memoria.
 - Regla: con dos teléfonos los archivos (sonido, música de pistas, imagen; abrir/guardar) se eligen SIEMPRE en
   el principal. Un botón tocado en el extendido llama `pickOnPrincipal(qué)` → `moCmd {c:"pick:audio|track|
   image"}` y el principal abre el selector (`pickHere`); el archivo luego viaja al extendido.

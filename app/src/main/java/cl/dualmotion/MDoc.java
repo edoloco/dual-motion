@@ -882,6 +882,42 @@ public final class MDoc {
                 T.add(clamp(m.optInt("at", 0), 0, T.size()), nl);
                 return true;
             }
+            case "gifAdd": { // GIF animado: sus cuadros a la biblioteca y una capa nueva con un clave por cuadro
+                JSONArray ims = m.optJSONArray("images"), fr = m.optJSONArray("frames");
+                if (ims == null || fr == null || fr.length() == 0) return false;
+                push(-1);
+                for (int i = 0; i < ims.length(); i++) {
+                    JSONObject io = ims.getJSONObject(i);
+                    String id = io.optString("id");
+                    if (id.isEmpty() || image(id) != null) continue;
+                    Image im = new Image();
+                    im.id = id; im.name = io.optString("name", "GIF"); im.ext = io.optString("ext", "png");
+                    im.w = Math.max(1, io.optInt("w", 1)); im.h = Math.max(1, io.optInt("h", 1));
+                    images.add(im);
+                }
+                Layer nl = newLayer(false);
+                nl.name = m.optString("name", "GIF");
+                nl.keys.clear();
+                int f0 = Math.max(0, m.optInt("f"));
+                if (f0 > 0) nl.keys.put(0, new Key());
+                float x = (float) m.optDouble("x"), y = (float) m.optDouble("y"), w = (float) m.optDouble("w", 100), h = (float) m.optDouble("h", 100);
+                int end = f0;
+                for (int i = 0; i < fr.length(); i++) {
+                    JSONObject o = fr.getJSONObject(i);
+                    Key k = new Key();
+                    Shape s = new Shape();
+                    s.img = o.optString("img");
+                    s.n = new float[]{x, y, x + w, y + h, x, y};
+                    s.stroke = 0; s.width = 0;
+                    k.shapes.add(s);
+                    int at = f0 + Math.max(0, o.optInt("o"));
+                    nl.keys.put(at, k);
+                    end = Math.max(end, at + Math.max(1, o.optInt("n", 1)));
+                }
+                nl.len = Math.max(1, end);
+                T.add(clamp(m.optInt("at", 0), 0, T.size()), nl);
+                return true;
+            }
             case "imgAdd": { // agrega una imagen a la biblioteca (el archivo ya llegó a los dos teléfonos)
                 String id = m.optString("id");
                 if (id.isEmpty() || image(id) != null) return false;

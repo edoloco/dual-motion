@@ -32,7 +32,14 @@ final class Images {
     static final int MAX = 2048;
     private static final int CHUNK = 180 * 1024;
     private static final Handler main = new Handler(Looper.getMainLooper());
-    private static final HashMap<String, Bitmap> cache = new HashMap<>();
+    /** Imágenes ya cargadas: las menos usadas se sueltan al pasar ~1/6 de la memoria (un GIF trae muchas). */
+    private static final java.util.LinkedHashMap<String, Bitmap> cache = new java.util.LinkedHashMap<String, Bitmap>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Bitmap> e) {
+            long total = 0;
+            for (Bitmap b : values()) total += b.getByteCount();
+            return total > Runtime.getRuntime().maxMemory() / 6 && size() > 4;
+        }
+    };
     private static final HashSet<String> loading = new HashSet<>(), asked = new HashSet<>();
     private static volatile Context app;
     /** Aviso para redibujar cuando una imagen termina de cargar o de llegar. */
@@ -133,8 +140,75 @@ final class Images {
         }, "dm-importar-imagen").start();
     }
 
+    // ---------------------------------------------------------------- GIF animado → cuadros
+    interface GifDone { void done(java.util.List<MDoc.Image> frames, java.util.List<Integer> delays, String name, String error); }
+
+    static boolean looksGif(Context c, Uri u) {
+        try (InputStream in = c.getContentResolver().openInputStream(u)) {
+            byte[] h = new byte[6];
+            int n = in == null ? 0 : in.read(h);
+            return n == 6 && GifReader.isGif(h);
+        } catch (Exception e) { return false; }
+    }
+
+    /**
+     * Cada cuadro del GIF pasa a ser una imagen (PNG) de la biblioteca, en otro hilo y uno por uno (nunca la
+     * animación entera en memoria). Como mucho 400 cuadros.
+     */
+    static void importGif(final Context c, final Uri u, final GifDone done) {
+        new Thread(() -> {
+            final java.util.ArrayList<MDoc.Image> out = new java.util.ArrayList<>();
+            final java.util.ArrayList<Integer> delays = new java.util.ArrayList<>();
+            String name = Files.displayName(c, u);
+            int dot = name.lastIndexOf('.');
+            final String base = dot > 0 ? name.substring(0, dot) : name;
+            final String stamp = Long.toString(System.currentTimeMillis(), 36);
+            try (InputStream in = c.getContentResolver().openInputStream(u)) {
+                if (in == null) throw new Exception("no se pudo abrir");
+                GifReader.read(in, 400, (i, argb, w, h, delay) -> {
+                    try {
+                        Bitmap b = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888);
+                        float k = Math.min(1f, MAX / (float) Math.max(w, h));
+                        if (k < 1f) {
+                            Bitmap s = Bitmap.createScaledBitmap(b, Math.round(w * k), Math.round(h * k), true);
+                            if (s != b) b.recycle();
+                            b = s;
+                        }
+                        MDoc.Image im = new MDoc.Image();
+                        im.id = "g" + stamp + Integer.toString(i, 36);
+                        im.name = base + " " + (i + 1);
+                        im.ext = "png";
+                        im.w = b.getWidth();
+                        im.h = b.getHeight();
+                        try (OutputStream o = new FileOutputStream(file(c, im.id, im.ext))) {
+                            b.compress(Bitmap.CompressFormat.PNG, 100, o);
+                        }
+                        b.recycle(); // se vuelve a leer del archivo cuando haga falta
+                        out.add(im);
+                        delays.add(delay);
+                        return true;
+                    } catch (Exception e) { return false; }
+                });
+                if (out.isEmpty()) throw new Exception("el GIF no trae cuadros");
+                main.post(() -> done.done(out, delays, base, null));
+            } catch (OutOfMemoryError e) {
+                main.post(() -> done.done(null, null, base, "el GIF es demasiado grande"));
+            } catch (Exception e) {
+                final String msg = e.getMessage() != null ? e.getMessage() : "error";
+                main.post(() -> done.done(null, null, base, msg));
+            }
+        }, "dm-importar-gif").start();
+    }
+
     // ---------------------------------------------------------------- traspaso entre teléfonos
-    static void sendFile(Context c, String id, String ext) {
+    /** Manda el archivo en otro hilo y de a poco (un GIF son muchas imágenes: no congela ni llena la memoria). */
+    static void sendFile(final Context c, final String id, final String ext) {
+        sender.execute(() -> sendNow(c, id, ext));
+    }
+
+    private static final java.util.concurrent.ExecutorService sender = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private static void sendNow(Context c, String id, String ext) {
         File f = file(c, id, ext);
         if (!f.isFile()) return;
         try (InputStream in = new FileInputStream(f)) {
@@ -144,6 +218,8 @@ final class Images {
                 int got = 0, r;
                 while (got < CHUNK && (r = in.read(b, got, CHUNK - got)) > 0) got += r;
                 JSONObject m = new JSONObject();
+                long t0 = System.currentTimeMillis();
+                while (LinkService.queued() > 6 && System.currentTimeMillis() - t0 < 60000) Thread.sleep(15);
                 m.put("t", "moImg"); m.put("id", id); m.put("ext", ext); m.put("i", i); m.put("n", n);
                 m.put("d", Base64.encodeToString(b, 0, got, Base64.NO_WRAP));
                 LinkService.send(m);

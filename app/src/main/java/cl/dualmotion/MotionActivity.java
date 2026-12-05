@@ -1782,26 +1782,72 @@ public final class MotionActivity extends Activity
 
     /** Llegó la imagen elegida: va al extendido y queda centrada en la mesa, en la capa y el fotograma actuales. */
     void importImage(Uri u) {
+        if (Images.looksGif(this, u)) { importGif(u); return; }
         Ui.toast(this, "Cargando la imagen…");
         Images.importUri(this, u, (im, err) -> {
             if (im == null) { Ui.toast(this, "No se pudo cargar la imagen: " + err); return; }
             if (isView()) Images.sendFile(this, im.id, im.ext); // el archivo viaja antes que las órdenes
             request(op("imgAdd", "id", im.id, "name", im.name, "ext", im.ext, "w", im.w, "h", im.h));
-            // tamaño: el de la imagen, achicado para caber en el 80 % del escenario
-            float k = Math.min(1f, Math.min(doc.w * 0.8f / im.w, doc.h * 0.8f / im.h));
-            float w = im.w * k, h = im.h * k;
+            placeImage(im);
+        });
+    }
+
+    /** Pone una imagen de la biblioteca en el fotograma actual, centrada y achicada para caber. */
+    private void placeImage(MDoc.Image im) {
+        // tamaño: el de la imagen, achicado para caber en el 80 % del escenario
+        float k = Math.min(1f, Math.min(doc.w * 0.8f / im.w, doc.h * 0.8f / im.h));
+        float w = im.w * k, h = im.h * k;
+        float cx = doc.w / 2f, cy = doc.h / 2f;
+        if (st.inSymbol()) { cx = 0; cy = 0; } // dentro de un símbolo: en su punto de registro
+        MDoc.Layer L = lay(st.layer);
+        MDoc.Pose p = L == null ? null : MDoc.pose(L, st.frame);
+        if (p != null && !st.inSymbol()) { cx -= p.tx; cy -= p.ty; }
+        MDoc.Shape s = new MDoc.Shape();
+        s.img = im.id;
+        s.n = new float[]{cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, cx - w / 2, cy - h / 2};
+        s.stroke = 0;
+        s.width = 0;
+        try { request(op("add", "l", st.layer, "f", st.frame, "s", s.toJson())); } catch (JSONException ignored) { }
+        Ui.toast(this, "Imagen agregada: muévela con Selección o Transformación libre");
+    }
+
+    /**
+     * GIF animado (como en Flash): cada cuadro queda como un fotograma clave en una capa nueva, encima de la
+     * actual, desde el cabezal. Cada cuadro dura lo que duraba en el GIF (a los fps del documento). Un GIF de un
+     * solo cuadro entra como imagen normal.
+     */
+    private void importGif(final Uri u) {
+        Ui.toast(this, "Leyendo el GIF…");
+        Images.importGif(this, u, (frames, delays, name, err) -> {
+            if (frames == null) { Ui.toast(this, "No se pudo cargar el GIF: " + err); return; }
+            if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
+            if (frames.size() == 1) { // no es animado: una imagen más
+                MDoc.Image im = frames.get(0);
+                if (isView()) Images.sendFile(this, im.id, im.ext);
+                request(op("imgAdd", "id", im.id, "name", name, "ext", im.ext, "w", im.w, "h", im.h));
+                placeImage(im);
+                return;
+            }
+            MDoc.Image im0 = frames.get(0);
+            float k = Math.min(1f, Math.min(doc.w * 0.8f / im0.w, doc.h * 0.8f / im0.h));
+            float w = im0.w * k, h = im0.h * k;
             float cx = doc.w / 2f, cy = doc.h / 2f;
-            if (st.inSymbol()) { cx = 0; cy = 0; } // dentro de un símbolo: en su punto de registro
-            MDoc.Layer L = lay(st.layer);
-            MDoc.Pose p = L == null ? null : MDoc.pose(L, st.frame);
-            if (p != null && !st.inSymbol()) { cx -= p.tx; cy -= p.ty; }
-            MDoc.Shape s = new MDoc.Shape();
-            s.img = im.id;
-            s.n = new float[]{cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, cx - w / 2, cy - h / 2};
-            s.stroke = 0;
-            s.width = 0;
-            try { request(op("add", "l", st.layer, "f", st.frame, "s", s.toJson())); } catch (JSONException ignored) { }
-            Ui.toast(this, "Imagen agregada: muévela con Selección o Transformación libre");
+            if (st.inSymbol()) { cx = 0; cy = 0; }
+            try {
+                org.json.JSONArray ims = new org.json.JSONArray(), fr = new org.json.JSONArray();
+                int o = 0;
+                for (int i = 0; i < frames.size(); i++) {
+                    MDoc.Image im = frames.get(i);
+                    if (!isSolo()) Images.sendFile(this, im.id, im.ext); // los archivos viajan antes que la orden
+                    ims.put(new JSONObject().put("id", im.id).put("name", im.name).put("ext", im.ext).put("w", im.w).put("h", im.h));
+                    int n = Math.max(1, Math.round(delays.get(i) * doc.fps / 1000f));
+                    fr.put(new JSONObject().put("img", im.id).put("o", o).put("n", n));
+                    o += n;
+                }
+                request(op("gifAdd", "images", ims, "frames", fr, "name", name, "at", st.layer, "f", st.frame,
+                        "x", cx - w / 2, "y", cy - h / 2, "w", w, "h", h));
+                Ui.toast(this, "GIF agregado: " + frames.size() + " cuadros en la capa \"" + name + "\" (" + o + " fotogramas)");
+            } catch (JSONException ignored) { }
         });
     }
 

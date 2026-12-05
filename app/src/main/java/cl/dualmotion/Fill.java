@@ -37,6 +37,8 @@ final class Fill {
         /** Índice de una forma a la que basta cambiarle el color de relleno (o -1). */
         int recolor = -1;
         String error;
+        /** La zona no estaba cerrada (la pintura se escapaba). */
+        boolean leaked;
     }
 
     private static final int MAX = 1200; // lado máximo de la imagen de trabajo (px)
@@ -94,8 +96,9 @@ final class Fill {
         // 2) huecos: las líneas se engrosan para taparlos; después el relleno vuelve a llegar hasta la línea
         int gap = Math.round(o.gapDoc * sc);
         boolean[] allowed = ok;
+        boolean[] wall = null;
         if (gap > 0) {
-            boolean[] wall = new boolean[N];
+            wall = new boolean[N];
             for (int i = 0; i < N; i++) wall[i] = !ok[i];
             wall = grow(wall, W, H, gap);
             boolean[] a2 = new boolean[N];
@@ -105,8 +108,15 @@ final class Fill {
         boolean[] mark = new boolean[N];
         if (!floodMark(allowed, mark, W, H, seed)) return leak(r);
         if (allowed != ok) {
-            boolean[] g = grow(mark, W, H, gap + 1);
-            for (int i = 0; i < N; i++) mark[i] = mark[i] || (g[i] && ok[i]);
+            // devolverle a la zona lo que los huecos cerrados le quitaron junto a las líneas: crece de a un píxel
+            // por la franja pegada a las líneas (así llega al fondo de las esquinas en punta), sin salir a campo
+            // abierto por un hueco
+            for (int it = 0; it < gap * 3 + 3; it++) {
+                boolean[] g = grow(mark, W, H, 1);
+                boolean grew = false;
+                for (int i = 0; i < N; i++) if (!mark[i] && g[i] && ok[i] && wall[i]) { mark[i] = true; grew = true; }
+                if (!grew) break;
+            }
         }
         int count = 0;
         for (boolean b : mark) if (b) count++;
@@ -127,10 +137,15 @@ final class Fill {
         }
         if (covered == 1 && count <= candArea * 1.12f) { r.recolor = recolorCand; r.remove.clear(); return r; }
 
-        // 4) el relleno pasa 1 px bajo la línea, para que no quede una rendija blanca
-        boolean[] g1 = grow(mark, W, H, 1);
+        // 4) el relleno se mete bajo la línea (hasta la mitad de su grosor), para que no quede una rendija ni
+        //    "triangulitos" blancos en las esquinas: los píxeles a medio pintar del borde suavizado de las líneas no
+        //    cuentan como "adentro", y en una esquina en punta forman una cuña. Solo crece sobre lo que NO es la
+        //    zona tocada (líneas, bordes): nunca invade otra zona del mismo color al otro lado de una línea.
+        int under = underPx(k, sc);
+        absorbPockets(mark, ok, W, H, under + 2, Math.max(64, count / 40));
+        boolean[] g1 = grow(mark, W, H, under);
         int[] m = new int[N];
-        for (int i = 0; i < N; i++) m[i] = g1[i] ? 2 : 0;
+        for (int i = 0; i < N; i++) m[i] = mark[i] || (g1[i] && !ok[i]) ? 2 : 0;
 
         // 5) contornos → forma vectorial
         ArrayList<float[]> loops = trace(m, W, H);
@@ -172,7 +187,55 @@ final class Fill {
 
     private static Result leak(Result r) {
         r.error = "Esa área no está cerrada: junta las líneas o sube \"Huecos\" en las opciones del cubo";
+        r.leaked = true;
         return r;
+    }
+
+    /**
+     * Bolsillos: donde dos trazos a mano se cruzan o se montan en una esquina quedan zonitas cerradas del mismo
+     * color, separadas de la zona tocada solo por la línea. Se suman al relleno las que son chicas (menos de max
+     * píxeles), están cerradas y quedan a menos de "near" píxeles de la zona pintada.
+     */
+    static void absorbPockets(boolean[] mark, boolean[] ok, int W, int H, int near, int max) {
+        int N = W * H;
+        boolean[] zone = grow(mark, W, H, near);
+        boolean[] seen = new boolean[N];
+        int[] stack = new int[Math.max(64, max * 4 + 8)];
+        int[] comp = new int[max + 1];
+        for (int s0 = 0; s0 < N; s0++) {
+            if (!zone[s0] || mark[s0] || !ok[s0] || seen[s0]) continue;
+            int sp = 0, n = 0;
+            boolean small = true;
+            stack[sp++] = s0;
+            seen[s0] = true;
+            while (sp > 0) {
+                int i = stack[--sp], cx = i % W, cy = i / W;
+                if (n < comp.length) comp[n] = i;
+                n++;
+                if (cx == 0 || cy == 0 || cx == W - 1 || cy == H - 1 || n > max) small = false;
+                // si no es chica se recorre igual entera (queda "vista"), para que ningún pedazo de ella parezca chico
+                int[] nb = {i - 1, i + 1, i - W, i + W};
+                for (int j : nb) {
+                    if (j < 0 || j >= N || seen[j] || !ok[j] || mark[j]) continue;
+                    if ((j == i - 1 && cx == 0) || (j == i + 1 && cx == W - 1)) continue;
+                    seen[j] = true;
+                    if (sp == stack.length) stack = java.util.Arrays.copyOf(stack, stack.length * 2);
+                    stack[sp++] = j;
+                }
+            }
+            if (small) for (int q = 0; q < n && q < comp.length; q++) mark[comp[q]] = true;
+        }
+    }
+
+    /** Cuántos píxeles se mete el relleno bajo las líneas: la mitad de la línea más delgada (entre 2 y 10). */
+    private static int underPx(MDoc.Key k, float sc) {
+        float minW = Float.MAX_VALUE;
+        for (MDoc.Shape sh : k.shapes) {
+            if (sh.isObj()) continue;
+            if ((sh.stroke != 0 || sh.brush) && sh.width > 0) minW = Math.min(minW, sh.width);
+        }
+        if (minW == Float.MAX_VALUE) return 3;
+        return Math.max(2, Math.min(10, Math.round(minW * sc * 0.5f)));
     }
 
     /** ¿Dos colores se parecen (cada canal, también la transparencia, dentro de la tolerancia)? */

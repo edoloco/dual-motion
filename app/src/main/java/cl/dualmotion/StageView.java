@@ -987,7 +987,9 @@ public final class StageView extends View {
                 }
                 return;
             case State.BUCKET: {
-                if (dragged || !editable()) return;
+                // un toque con el dedo siempre se mueve un poco: solo un arrastre largo no pinta
+                if (Math.hypot((x - sx) * s, (y - sy) * s) > 24 * dp || !editable()) return;
+                x = sx; y = sy; // donde se tocó
                 MDoc.Key k = curKey();
                 if (k == null) return;
                 if (st.fill == 0) { Ui.toast(getContext(), "Elige un color de relleno"); return; }
@@ -1015,12 +1017,21 @@ public final class StageView extends View {
                     toLocal.mapRect(stageR);
                 }
                 final Matrix tl = toLocal;
-                Fill.Result r = Fill.find(k, x, y, fo, stageR, c -> {
+                Fill.Scene scene = c -> {
                     c.save();
                     c.concat(tl);
                     Render.frame(c, host.doc(), host.st().inSymbol() ? host.st().pf : host.st().frame, true, false, 1);
                     c.restore();
-                });
+                };
+                Fill.Result r = Fill.find(k, x, y, fo, stageR, scene);
+                // como "cerrar huecos pequeños" de Flash: un dibujo a mano casi nunca queda cerrado del todo; si la
+                // pintura se escapa, se prueba cerrando huecos chicos antes de rendirse
+                float userGap = fo.gapDoc, unit = dp / (s * poseScale(curPose()));
+                for (float g : new float[]{3, 6, 10}) {
+                    if (!r.leaked || g * unit <= userGap) continue;
+                    fo.gapDoc = g * unit;
+                    r = Fill.find(k, x, y, fo, stageR, scene);
+                }
                 if (r.recolor >= 0) {
                     MDoc.Shape sh = k.shapes.get(r.recolor).copy();
                     sh.fill = st.fill;
