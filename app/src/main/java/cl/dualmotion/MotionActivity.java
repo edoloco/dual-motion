@@ -770,7 +770,7 @@ public final class MotionActivity extends Activity
     @Override public void playHere() {
         if (isEdit()) { send("moCmd", "c", "playHere"); return; }
         if (playing) { if (previewOpen()) pausePreview(); else stopHere(); return; }
-        int at = st.inSymbol() ? st.pf : st.frame;
+        int at = st.rootFrame();
         int from = at >= doc.length() - 1 ? 0 : at;
         startPlay(from);
         sendPlay(true, from);
@@ -1281,7 +1281,7 @@ public final class MotionActivity extends Activity
     private void openPreview() {
         previewLayer.setVisibility(View.VISIBLE);
         previewBar.setVisibility(View.VISIBLE);
-        int at = st.inSymbol() ? st.pf : st.frame;
+        int at = st.rootFrame();
         int from = at >= doc.length() - 1 ? 0 : at;
         startPlay(from);
         sendPlay(true, from);
@@ -1296,7 +1296,7 @@ public final class MotionActivity extends Activity
     }
 
     private void resumePreview() {
-        int at = st.inSymbol() ? st.pf : st.frame;
+        int at = st.rootFrame();
         int from = at >= doc.length() - 1 ? 0 : at;
         startPlay(from);
         sendPlay(true, from);
@@ -1389,7 +1389,7 @@ public final class MotionActivity extends Activity
         playing = false;
         audio.stop();
         Choreographer.getInstance().removeFrameCallback(tick);
-        if (keep) { if (st.inSymbol()) st.pf = pFrame; else st.frame = pFrame; }
+        if (keep) st.setRootFrame(pFrame);
         refreshAll();
     }
 
@@ -1462,7 +1462,11 @@ public final class MotionActivity extends Activity
     }
 
     private void clampState() {
-        if (st.inSymbol() && doc.symbol(st.sym) == null) { st.sym = ""; st.layer = st.pl; st.frame = st.pf; } // el símbolo ya no existe
+        if (st.inSymbol()) { // el símbolo (o uno de afuera) ya no existe: de vuelta a la escena
+            boolean gone = doc.symbol(st.sym) == null || (!st.psym.isEmpty() && doc.symbol(st.psym) == null);
+            for (State.Level v : st.outer) if (doc.symbol(v.sym) == null) gone = true;
+            if (gone) st.toScene();
+        }
         st.layer = Math.max(0, Math.min(st.layer, T().size() - 1));
         st.frame = Math.max(0, st.frame);
     }
@@ -2030,12 +2034,21 @@ public final class MotionActivity extends Activity
     // ================================================================ editar un símbolo en el lugar
     @Override public void enterSymbol(int layer, int frame, int index) {
         if (isEdit()) { send("moEnter", "l", layer, "f", frame, "i", index); return; } // lo decide el principal
-        MDoc.Layer PL = doc.layer(layer);
+        java.util.List<MDoc.Layer> ctx = doc.timeline(st.sym); // la escena, o el símbolo que se edita ahora
+        MDoc.Layer PL = layer >= 0 && layer < ctx.size() ? ctx.get(layer) : null;
         MDoc.Pose pp = PL == null ? null : MDoc.pose(PL, frame);
         if (pp == null || index < 0 || index >= pp.key.shapes.size() || !pp.key.shapes.get(index).isInst()) return;
         MDoc.Shape inst = pp.key.shapes.get(index);
         MDoc.Symbol Y = doc.symbol(inst.sym);
         if (Y == null) return;
+        if (st.inSymbol()) { // símbolo dentro de símbolo: el nivel actual pasa a ser "de afuera"
+            if (Y.id.equals(st.sym)) { Ui.toast(this, "Ya estás editando ese símbolo"); return; }
+            for (State.Level v : st.outer) if (v.sym.equals(Y.id)) { Ui.toast(this, "Ese símbolo ya está abierto más afuera"); return; }
+            State.Level up = new State.Level();
+            up.sym = st.sym; up.psym = st.psym; up.pl = st.pl; up.pf = st.pf; up.pi = st.pi;
+            st.outer.add(up);
+            st.psym = st.sym;
+        } else st.psym = "";
         st.pl = layer; st.pf = frame; st.pi = index;
         st.sym = Y.id;
         st.layer = 0;
@@ -2043,16 +2056,22 @@ public final class MotionActivity extends Activity
         st.frame = MDoc.symFrame(inst, frame - pp.keyFrame, MDoc.length(Y.layers));
         if (tl != null) { tl.clearClipSel(); tl.ensureVisible(st.frame); }
         if (stage != null) { stage.clearSel(); stage.toolChanged(); }
-        Ui.toast(this, "Editando " + Y.name + ": dibuja sus fotogramas. Toca dos veces fuera o ↩ para volver");
+        Ui.toast(this, "Editando " + Y.name + ": dibuja sus fotogramas. Toca dos veces fuera o ↩ para volver"
+                + (st.outer.isEmpty() ? "" : " al símbolo de afuera"));
         stateChanged(null);
     }
 
     @Override public void exitSymbol() {
         if (isEdit()) { send("moExit"); return; }
         if (!st.inSymbol()) return;
-        st.sym = "";
+        // un nivel hacia afuera: al símbolo que lo contiene, o a la escena
         st.layer = st.pl;
         st.frame = st.pf;
+        st.sym = st.psym;
+        if (!st.outer.isEmpty()) {
+            State.Level up = st.outer.remove(st.outer.size() - 1);
+            st.psym = up.psym; st.pl = up.pl; st.pf = up.pf; st.pi = up.pi;
+        } else st.psym = "";
         if (tl != null) { tl.clearClipSel(); tl.ensureVisible(st.frame); }
         if (stage != null) { stage.clearSel(); stage.toolChanged(); }
         stateChanged(null);
@@ -2802,7 +2821,7 @@ public final class MotionActivity extends Activity
             snapshot(true);
             loadSceneDoc(id);
         }
-        st.sym = ""; st.layer = 0; st.frame = 0;
+        st.sym = ""; st.psym = ""; st.outer.clear(); st.layer = 0; st.frame = 0;
         if (stage != null) stage.clearSel();
         clampState();
         afterSceneLoaded();
@@ -3067,7 +3086,7 @@ public final class MotionActivity extends Activity
         if (cs != null) doc.scene = cs.name;
         if (was != null && !was.equals(movie.cur)) { // se cambió de escena: al comienzo, en la escena
             if (playing) stopPlay(false);
-            st.sym = ""; st.layer = 0; st.frame = 0;
+            st.sym = ""; st.psym = ""; st.outer.clear(); st.layer = 0; st.frame = 0;
             clampState();
             stateChanged(null);
         }
@@ -4103,7 +4122,9 @@ public final class MotionActivity extends Activity
         MDoc.Symbol Y = st.inSymbol() ? doc.symbol(st.sym) : null;
         String file = prefs.getString("docName", null);
         String mark = file == null ? "" : fileDirty ? "  •" : "  ✓";
-        docLabel.setText(Y != null ? "🎬 " + doc.scene + "  ›  ◈ " + Y.name + "   ↩"
+        StringBuilder trail = new StringBuilder();
+        if (Y != null) for (State.Level v : st.chain()) { MDoc.Symbol Z = doc.symbol(v.sym); trail.append("  ›  ◈ ").append(Z == null ? "?" : Z.name); }
+        docLabel.setText(Y != null ? "🎬 " + doc.scene + trail + "   ↩"
                 : "🎬 " + doc.scene + " ▾  ·  " + (file == null ? "Sin guardar" : file) + mark);
     }
 

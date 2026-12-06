@@ -33,8 +33,50 @@ public final class State {
      */
     public String sym = "";
     public int pl, pf, pi;
+    /** Dónde está la instancia: "" = la escena, o el id del símbolo que la contiene (símbolo dentro de símbolo). */
+    public String psym = "";
+
+    /** Un nivel de afuera cuando se edita un símbolo dentro de otro: el símbolo de ese nivel y dónde estaba su
+     *  instancia (en psym: la escena o el símbolo de más afuera). */
+    public static final class Level {
+        public String sym = "", psym = "";
+        public int pl, pf, pi;
+    }
+
+    /** Los niveles de afuera, del más externo (en la escena) al de justo afuera del actual. */
+    public final java.util.ArrayList<Level> outer = new java.util.ArrayList<>();
 
     public boolean inSymbol() { return sym != null && !sym.isEmpty(); }
+
+    /** Todos los niveles, del de la escena al símbolo que se edita (vacío en la escena). */
+    public java.util.List<Level> chain() {
+        java.util.ArrayList<Level> l = new java.util.ArrayList<>(outer);
+        if (inSymbol()) {
+            Level c = new Level();
+            c.sym = sym; c.psym = psym; c.pl = pl; c.pf = pf; c.pi = pi;
+            l.add(c);
+        }
+        return l;
+    }
+
+    /** El fotograma de la escena en que se entró al primer símbolo (o el actual, en la escena). */
+    public int rootFrame() { return !inSymbol() ? frame : outer.isEmpty() ? pf : outer.get(0).pf; }
+
+    public void setRootFrame(int f) {
+        if (!inSymbol()) frame = f;
+        else if (outer.isEmpty()) pf = f;
+        else outer.get(0).pf = f;
+    }
+
+    /** Vuelve a la escena (de cualquier profundidad). */
+    public void toScene() {
+        if (!inSymbol()) return;
+        Level r = outer.isEmpty() ? null : outer.get(0);
+        layer = r == null ? pl : r.pl;
+        frame = r == null ? pf : r.pf;
+        sym = ""; psym = "";
+        outer.clear();
+    }
 
     public JSONObject toJson() {
         JSONObject o = new JSONObject();
@@ -42,7 +84,14 @@ public final class State {
             o.put("tool", tool); o.put("sc", stroke); o.put("fc", fill); o.put("sw", (double) width);
             o.put("l", layer); o.put("f", frame); o.put("on", onion); o.put("gap", gap); o.put("tol", tol); o.put("fa", fillAll);
             o.put("bm", brushMode); o.put("em", eraseMode);
-            o.put("sym", sym); o.put("pl", pl); o.put("pf", pf); o.put("pi", pi);
+            o.put("sym", sym); o.put("pl", pl); o.put("pf", pf); o.put("pi", pi); o.put("ps", psym);
+            org.json.JSONArray up = new org.json.JSONArray();
+            for (Level v : outer) {
+                JSONObject u = new JSONObject();
+                u.put("sym", v.sym); u.put("ps", v.psym); u.put("pl", v.pl); u.put("pf", v.pf); u.put("pi", v.pi);
+                up.put(u);
+            }
+            o.put("up", up);
         } catch (JSONException ignored) { }
         return o;
     }
@@ -62,5 +111,16 @@ public final class State {
         eraseMode = o.optInt("em", eraseMode);
         sym = o.optString("sym", "");
         pl = o.optInt("pl"); pf = o.optInt("pf"); pi = o.optInt("pi");
+        psym = o.optString("ps", "");
+        outer.clear();
+        org.json.JSONArray up = o.optJSONArray("up");
+        for (int i = 0; up != null && i < up.length(); i++) {
+            JSONObject u = up.optJSONObject(i);
+            if (u == null) continue;
+            Level v = new Level();
+            v.sym = u.optString("sym", ""); v.psym = u.optString("ps", "");
+            v.pl = u.optInt("pl"); v.pf = u.optInt("pf"); v.pi = u.optInt("pi");
+            outer.add(v);
+        }
     }
 }

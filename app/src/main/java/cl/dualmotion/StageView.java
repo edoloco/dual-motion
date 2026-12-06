@@ -287,7 +287,6 @@ public final class StageView extends View {
     }
 
     private void enter(int i) {
-        if (host.st().inSymbol()) { Ui.toast(getContext(), "Primero vuelve a la escena (↩)"); return; }
         MDoc.Layer L = curLayer();
         int kf = L == null ? -1 : MDoc.keyIndex(L, host.st().frame);
         sel.clear();
@@ -357,9 +356,19 @@ public final class StageView extends View {
         if (inSym) {
             // editar en el lugar: la escena atenuada detrás y el símbolo encima, donde está su instancia
             c.saveLayerAlpha(null, 0x55);
-            Render.skip(editInst());
-            Render.frame(c, d, st.pf, true, false, hair);
+            java.util.List<State.Level> ch = st.chain();
+            Render.skip(levelInst(d, ch.get(0)));
+            Render.frame(c, d, st.rootFrame(), true, false, hair);
             Render.skip(null);
+            if (ch.size() > 1) { // símbolo dentro de símbolo: también el símbolo de afuera, atenuado, sin la instancia
+                c.save();
+                c.concat(chainMatrix(ch, ch.size() - 1, mtx2));
+                State.Level pv = ch.get(ch.size() - 1);
+                Render.skip(levelInst(d, pv));
+                Render.timeline(c, d.timeline(pv.psym), pv.pf, true, false, 0, hair);
+                Render.skip(null);
+                c.restore();
+            }
             c.restore();
             c.save();
             c.concat(base(mtx2));
@@ -503,27 +512,48 @@ public final class StageView extends View {
         dropCache();
     }
 
+    /** La instancia de un nivel (en su escena o símbolo de afuera), o null si ya no existe. */
+    private static MDoc.Shape levelInst(MDoc d, State.Level v) {
+        java.util.List<MDoc.Layer> T = d.timeline(v.psym);
+        if (v.pl < 0 || v.pl >= T.size()) return null;
+        MDoc.Pose pp = MDoc.pose(T.get(v.pl), v.pf);
+        if (pp == null || v.pi < 0 || v.pi >= pp.key.shapes.size()) return null;
+        MDoc.Shape sh = pp.key.shapes.get(v.pi);
+        return sh.isInst() && v.sym.equals(sh.sym) ? sh : null;
+    }
+
+    /** Matriz de los primeros n niveles: coordenadas del símbolo de ese nivel → escena. */
+    private Matrix chainMatrix(java.util.List<State.Level> ch, int n, Matrix out) {
+        out.reset();
+        MDoc d = host.doc();
+        Matrix m = new Matrix();
+        for (int i = 0; i < n; i++) {
+            State.Level v = ch.get(i);
+            MDoc.Shape inst = levelInst(d, v);
+            if (inst == null) { out.reset(); return out; }
+            MDoc.Pose pp = MDoc.pose(d.timeline(v.psym).get(v.pl), v.pf);
+            Render.matrix(pp, m);
+            m.preTranslate(inst.n[0], inst.n[1]);
+            out.preConcat(m);
+        }
+        return out;
+    }
+
     /** La instancia por la que se entró a editar el símbolo (null si se está en la escena o ya no existe). */
     private MDoc.Shape editInst() {
         State st = host.st();
         if (!st.inSymbol()) return null;
-        MDoc.Layer PL = host.doc().layer(st.pl);
-        MDoc.Pose pp = PL == null ? null : MDoc.pose(PL, st.pf);
-        if (pp == null || st.pi < 0 || st.pi >= pp.key.shapes.size()) return null;
-        MDoc.Shape sh = pp.key.shapes.get(st.pi);
-        return sh.isInst() && st.sym.equals(sh.sym) ? sh : null;
+        java.util.List<State.Level> ch = st.chain();
+        return levelInst(host.doc(), ch.get(ch.size() - 1));
     }
 
-    /** Matriz del símbolo que se edita en el lugar → escena (identidad si se está en la escena). */
+    /** Matriz del símbolo que se edita en el lugar → escena (identidad si se está en la escena). Con símbolos
+     *  dentro de símbolos, encadena las instancias de todos los niveles. */
     private Matrix base(Matrix out) {
-        out.reset();
         State st = host.st();
-        MDoc.Shape inst = editInst();
-        if (inst == null) return out;
-        MDoc.Pose pp = MDoc.pose(host.doc().layer(st.pl), st.pf);
-        Render.matrix(pp, out);
-        out.preTranslate(inst.n[0], inst.n[1]);
-        return out;
+        if (!st.inSymbol() || editInst() == null) { out.reset(); return out; }
+        java.util.List<State.Level> ch = st.chain();
+        return chainMatrix(ch, ch.size(), out);
     }
 
     /** Punto de la escena → coordenadas del símbolo que se edita (o la escena). */
@@ -1020,7 +1050,7 @@ public final class StageView extends View {
                 Fill.Scene scene = c -> {
                     c.save();
                     c.concat(tl);
-                    Render.frame(c, host.doc(), host.st().inSymbol() ? host.st().pf : host.st().frame, true, false, 1);
+                    Render.frame(c, host.doc(), host.st().rootFrame(), true, false, 1);
                     c.restore();
                 };
                 Fill.Result r = Fill.find(k, x, y, fo, stageR, scene);
