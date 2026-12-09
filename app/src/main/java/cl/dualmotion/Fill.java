@@ -75,10 +75,10 @@ final class Fill {
         int W = Math.max(8, (int) Math.ceil(area.width() * sc)), H = Math.max(8, (int) Math.ceil(area.height() * sc));
         int N = W * H;
 
-        // 1) lo que se ve, en colores (sobre blanco)
+        // 1) lo que se ve, en colores, sobre transparente (no sobre blanco: una figura blanca sin contorno sobre
+        //    el escenario blanco se confundía con el fondo y la pintura "se escapaba")
         Bitmap bm = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bm);
-        c.drawColor(0xFFFFFFFF);
         c.scale(sc, sc);
         c.translate(-area.left, -area.top);
         if (o.all && scene != null) scene.draw(c);
@@ -126,7 +126,8 @@ final class Fill {
         boolean[] sm = new boolean[N];
         for (int i = 0; i < k.shapes.size(); i++) {
             MDoc.Shape sh = k.shapes.get(i);
-            if (sh.isObj() || !sh.closed || sh.fill == 0 || !near(sh.fill | 0xFF000000, target | 0xFF000000, o.tol)) continue;
+            if (sh.isObj() || !sh.closed || sh.fill == 0 || (target >>> 24) < 128
+                    || !near(sh.fill | 0xFF000000, target | 0xFF000000, o.tol)) continue;
             if (!RectF.intersects(Render.bounds(sh), area)) continue;
             int vis = 0, in = 0, tot = shapeMask(sh, area, sc, W, H, sm);
             for (int j = 0; j < N; j++) if (sm[j]) { if (ok[j]) { vis++; if (mark[j]) in++; } }

@@ -234,6 +234,8 @@ en los dos teléfonos.
   pegada a las líneas (llega al fondo de las puntas sin salir por el hueco); (4) en la mesa, un toque que se
   movió un poco igual pinta (hasta 24 dp, en el punto donde se tocó) y, si la pintura se escapa, se reintenta
   cerrando huecos de 3, 6 y 10 dp (como "cerrar huecos pequeños" de Flash) antes de avisar.
+  (5) la máscara se dibuja sobre TRANSPARENTE, no sobre blanco: una figura blanca (sin contorno) sobre el
+  escenario blanco era igual al fondo. Pintar el fondo vacío no cambia el color de ningún relleno existente.
 - GIF animado (`GifReader`, Java puro, probado píxel a píxel contra Pillow: transparencia, desecho 2 y 3,
   entrelazado, paletas locales, cuadros parciales): al importar una imagen que es GIF con varios cuadros, cada
   cuadro se guarda como PNG de la biblioteca (uno por uno, máx. 400) y la orden `gifAdd {images, frames:[{img, o,
