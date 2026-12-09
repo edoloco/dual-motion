@@ -227,6 +227,10 @@ en los dos teléfonos.
   doble toque fuera) sube UN nivel. La mesa encadena las matrices de todas las instancias (`chainMatrix`) y de
   fondo dibuja la escena atenuada y, si hay anidación, también el símbolo de afuera atenuado sin la instancia.
   El encabezado muestra la ruta "Escena › ◈ A › ◈ B". No se puede abrir un símbolo que ya está abierto más afuera.
+  Tocar una instancia (`Render.hit`): vale todo lo que ocupa el símbolo en CUALQUIERA de sus cuadros
+  (`symbolArea`, guardado por versión) y como mínimo un cuadro de ±12 alrededor de su punto de registro. Antes
+  solo contaba el cuadro visible: si estaba vacío, el área se reducía a un cuadradito y no se podía volver a
+  entrar a editarlo.
 - Cubo de pintura (`Fill`): (1) el relleno se mete bajo las líneas hasta la mitad de la línea más delgada
   (`underPx`, 2–10 px), solo sobre lo que no es la zona tocada: así no quedan rendijas ni cuñas blancas en las
   esquinas por el borde suavizado; (2) `absorbPockets` suma los bolsillos chicos y cerrados que dejan los trazos

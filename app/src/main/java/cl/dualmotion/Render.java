@@ -302,6 +302,37 @@ public final class Render {
         out.offset(s.n[0], s.n[1]);
     }
 
+    /** Lo que ocupa un símbolo en todos sus cuadros (guardado por versión del documento), en las coordenadas de
+     *  la instancia. */
+    private static final java.util.WeakHashMap<MDoc.Symbol, Object[]> areas = new java.util.WeakHashMap<>();
+
+    private static RectF symbolArea(MDoc.Shape s) {
+        Tools t = TOOLS.get();
+        MDoc.Symbol Y = t.doc == null ? null : t.doc.symbol(s.sym);
+        if (Y == null || t.depth > 8 || s.n.length < 2) return null;
+        RectF all;
+        synchronized (areas) {
+            Object[] c = areas.get(Y);
+            if (c != null && (Integer) c[0] == t.doc.version) all = (RectF) c[1];
+            else {
+                all = new RectF();
+                int len = MDoc.length(Y.layers), step = Math.max(1, len / 150);
+                RectF r = new RectF();
+                t.depth++;
+                for (int f = 0; f < len; f += step) {
+                    contentBounds(Y.layers, f, r);
+                    if (!r.isEmpty()) { if (all.isEmpty()) all.set(r); else all.union(r); }
+                }
+                t.depth--;
+                areas.put(Y, new Object[]{t.doc.version, all});
+            }
+        }
+        if (all.isEmpty()) return null;
+        RectF out = new RectF(all);
+        out.offset(s.n[0], s.n[1]);
+        return out;
+    }
+
     /** Rectángulo que ocupa todo lo visible de una línea de tiempo en el fotograma f. */
     public static void contentBounds(java.util.List<MDoc.Layer> T, int f, RectF out) {
         Tools t = TOOLS.get();
@@ -391,9 +422,18 @@ public final class Render {
     /** ¿El punto (x, y) toca la forma? tol en unidades del documento. */
     public static boolean hit(MDoc.Shape s, float x, float y, float tol, int mode) {
         RectF b = new RectF(bounds(s));
+        // un símbolo se puede tocar en todo lo que ocupa en cualquiera de sus cuadros (no solo en el que se ve
+        // ahora: si ese cuadro está vacío o el dibujo quedó en otra parte, no había cómo tocarlo para editarlo)
+        if (s.isInst()) {
+            RectF all = symbolArea(s);
+            if (all != null) b.union(all);
+            float m = Math.max(tol, 12);
+            if (b.width() < m * 2 || b.height() < m * 2) b.union(s.n[0] - m, s.n[1] - m, s.n[0] + m, s.n[1] + m);
+        }
         b.inset(-tol, -tol);
         if (!b.contains(x, y)) return false;
         if (s.isObj()) return (mode & (HIT_FILL | HIT_STROKE)) != 0; // un símbolo o una imagen se toma por su rectángulo
+
         Path p = path(s);
         Region clip = new Region((int) Math.floor(b.left) - 2, (int) Math.floor(b.top) - 2,
                 (int) Math.ceil(b.right) + 2, (int) Math.ceil(b.bottom) + 2);
