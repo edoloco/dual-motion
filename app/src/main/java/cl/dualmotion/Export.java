@@ -2,6 +2,7 @@ package cl.dualmotion;
 
 import android.content.ContentValues;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
@@ -368,17 +369,24 @@ final class Export {
 
     // ---------------------------------------------------------------- guardar en Películas › DUAL Motion
     private static Uri publish(Context c, File tmp, String name) throws Exception {
-        String file = name.replaceAll("[\\\\/:*?\"<>|]", "_") + ".mp4";
+        try (InputStream in = new FileInputStream(tmp)) {
+            return publishStream(c, in, name.replaceAll("[\\\\/:*?\"<>|]", "_") + ".mp4", "video/mp4",
+                    Environment.DIRECTORY_MOVIES, MediaStore.Video.Media.EXTERNAL_CONTENT_URI);
+        }
+    }
+
+    /** Guarda un archivo en la carpeta pública dir › DUAL Motion (Películas o Imágenes) y lo deja en la galería. */
+    private static Uri publishStream(Context c, InputStream in, String file, String mime, String dir, Uri coll) throws Exception {
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, file);
-            v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
-            v.put("relative_path", Environment.DIRECTORY_MOVIES + "/DUAL Motion");
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            v.put("relative_path", dir + "/DUAL Motion");
             v.put("is_pending", 1);
-            Uri u = c.getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
-            if (u == null) throw new Exception("No se pudo crear el video en Películas");
-            try (InputStream in = new FileInputStream(tmp); OutputStream o = c.getContentResolver().openOutputStream(u)) {
-                if (o == null) throw new Exception("No se pudo escribir el video");
+            Uri u = c.getContentResolver().insert(coll, v);
+            if (u == null) throw new Exception("No se pudo crear el archivo");
+            try (OutputStream o = c.getContentResolver().openOutputStream(u)) {
+                if (o == null) throw new Exception("No se pudo escribir el archivo");
                 copy(in, o);
             }
             v.clear();
@@ -386,13 +394,71 @@ final class Export {
             c.getContentResolver().update(u, v, null, null);
             return u;
         }
-        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "DUAL Motion");
+        File d = new File(Environment.getExternalStoragePublicDirectory(dir), "DUAL Motion");
         //noinspection ResultOfMethodCallIgnored
-        dir.mkdirs();
-        File f = new File(dir, file);
-        try (InputStream in = new FileInputStream(tmp); OutputStream o = new java.io.FileOutputStream(f)) { copy(in, o); }
-        MediaScannerConnection.scanFile(c, new String[]{f.getPath()}, new String[]{"video/mp4"}, null);
+        d.mkdirs();
+        File f = new File(d, file);
+        try (OutputStream o = new java.io.FileOutputStream(f)) { copy(in, o); }
+        MediaScannerConnection.scanFile(c, new String[]{f.getPath()}, new String[]{mime}, null);
         return Uri.fromFile(f);
+    }
+
+    // ---------------------------------------------------------------- un fotograma como imagen PNG
+    interface PngDone { void done(Uri uri, String error); }
+
+    /** Lado máximo de la imagen exportada (en píxeles). */
+    static final int PNG_MAX = 4096;
+
+    /** Tamaño final (ancho, alto) de exportar el documento a escala, sin pasar de PNG_MAX por lado. */
+    static int[] pngSize(MDoc d, float scale) {
+        float s = Math.min(scale, Math.min(PNG_MAX / (float) Math.max(1, d.w), PNG_MAX / (float) Math.max(1, d.h)));
+        return new int[]{Math.max(1, Math.round(d.w * s)), Math.max(1, Math.round(d.h * s))};
+    }
+
+    /**
+     * Exporta el fotograma f de la escena como PNG en Imágenes › DUAL Motion. Las imágenes se cargan en segundo
+     * plano, el dibujo se hace en el hilo de la pantalla (el documento solo se toca ahí) y el PNG se comprime y
+     * guarda otra vez en segundo plano. done se llama en el hilo de la pantalla.
+     */
+    static void png(final Context c, final MDoc d, final int f, final float scale, final boolean transparent,
+                    final String name, final PngDone done) {
+        Images.init(c);
+        final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+        final ArrayList<String> ids = new ArrayList<>();
+        for (MDoc.Image im : d.images) ids.add(im.id);
+        new Thread(() -> {
+            for (String id : ids) { try { Images.getNow(d, id); } catch (Throwable ignored) { } }
+            ui.post(() -> {
+                final Bitmap b;
+                try {
+                    int[] wh = pngSize(d, scale);
+                    b = Bitmap.createBitmap(wh[0], wh[1], Bitmap.Config.ARGB_8888);
+                    Canvas cv = new Canvas(b);
+                    if (!transparent) cv.drawColor(0xFFFFFFFF);
+                    cv.scale(wh[0] / (float) d.w, wh[1] / (float) d.h);
+                    cv.clipRect(0, 0, d.w, d.h);
+                    Render.frame(cv, d, Math.max(0, f), true, false, 1);
+                } catch (Throwable e) {
+                    done.done(null, e instanceof OutOfMemoryError ? "falta memoria, prueba un tamaño menor" : String.valueOf(e.getMessage()));
+                    return;
+                }
+                new Thread(() -> {
+                    Uri u = null;
+                    String err = null;
+                    try {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        b.compress(Bitmap.CompressFormat.PNG, 100, bo);
+                        b.recycle();
+                        u = publishStream(c, new java.io.ByteArrayInputStream(bo.toByteArray()),
+                                name.replaceAll("[\\\\/:*?\"<>|]", "_") + ".png", "image/png",
+                                Environment.DIRECTORY_PICTURES, MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                    } catch (Throwable e) { err = e instanceof OutOfMemoryError ? "falta memoria, prueba un tamaño menor" : String.valueOf(e.getMessage()); }
+                    final Uri fu = u;
+                    final String fe = err;
+                    ui.post(() -> done.done(fu, fe));
+                }, "png").start();
+            });
+        }, "png-img").start();
     }
 
     private static void copy(InputStream in, OutputStream o) throws Exception {

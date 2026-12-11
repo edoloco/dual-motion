@@ -1980,6 +1980,76 @@ public final class MotionActivity extends Activity
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
         if (code == 9 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) exportVideo();
+        if (code == 10 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) exportPngDialog(pngFrame);
+    }
+
+    // ================================================================ exportar un fotograma como PNG
+    private int pngFrame;
+
+    /** Elegir tamaño y fondo, y guardar el fotograma f de la escena en Imágenes › DUAL Motion. */
+    private void exportPngDialog(final int f) {
+        pngFrame = f;
+        if (android.os.Build.VERSION.SDK_INT < 29
+                && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            keepStage = true;
+            requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 10);
+            return;
+        }
+        final float[] scales = {1, 2, 4};
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(Ui.label(this, "Tamaño", 14, Ui.INK));
+        final android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        String[] names = {"Normal", "Doble", "Cuádruple"};
+        for (int i = 0; i < scales.length; i++) {
+            int[] wh = Export.pngSize(doc, scales[i]);
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(100 + i);
+            rb.setText(names[i] + "  ·  " + wh[0] + " × " + wh[1]);
+            rg.addView(rb);
+        }
+        int last = Math.max(0, Math.min(scales.length - 1, prefs.getInt("pngScale", 0)));
+        rg.check(100 + last);
+        box.addView(rg);
+        final android.widget.CheckBox cb = new android.widget.CheckBox(this);
+        cb.setText("Fondo transparente (sin el blanco del escenario)");
+        cb.setChecked(prefs.getBoolean("pngClear", false));
+        box.addView(cb);
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("Fotograma " + (f + 1) + " como imagen")
+                .setView(box)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Exportar", (d, w) -> {
+                    int i = Math.max(0, Math.min(scales.length - 1, rg.getCheckedRadioButtonId() - 100));
+                    prefs.edit().putInt("pngScale", i).putBoolean("pngClear", cb.isChecked()).apply();
+                    exportPng(f, scales[i], cb.isChecked());
+                }).show();
+    }
+
+    private void exportPng(int f, float scale, boolean clear) {
+        String base = prefs.getString("docName", "Animación");
+        if (base.endsWith(".dmo")) base = base.substring(0, base.length() - 4);
+        final String name = base + " - fotograma " + (f + 1) + " " + new java.text.SimpleDateFormat("yyyy-MM-dd HHmmss", Locale.US).format(new java.util.Date());
+        Ui.toast(this, "Exportando el fotograma " + (f + 1) + "…");
+        Export.png(this, doc, f, scale, clear, name, (uri, err) -> {
+            if (uri == null) { Ui.toast(this, "No se pudo exportar la imagen: " + err); return; }
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("Imagen lista")
+                    .setMessage(name + ".png\nQuedó en Imágenes › DUAL Motion.")
+                    .setNegativeButton("Cerrar", null)
+                    .setNeutralButton("Compartir", (d, w) -> {
+                        try {
+                            startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("image/png")
+                                    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Compartir imagen"));
+                        } catch (Exception e) { Ui.toast(this, "No se pudo compartir"); }
+                    })
+                    .setPositiveButton("Ver", (d, w) -> {
+                        try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/png")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); }
+                        catch (Exception e) { Ui.toast(this, "No hay app para ver la imagen"); }
+                    }).show();
+        });
     }
 
     private void exported(final Uri uri, String name) {
@@ -2126,7 +2196,8 @@ public final class MotionActivity extends Activity
                 "Quitar fotograma", "Quitar fotograma clave",
                 tw ? "Quitar interpolación de movimiento" : "Crear interpolación de movimiento",
                 "Copiar fotograma", "Copiar varios fotogramas desde aquí…",
-                clip == null ? "Pegar fotogramas (no hay nada copiado)" : "Pegar " + clipName()};
+                clip == null ? "Pegar fotogramas (no hay nada copiado)" : "Pegar " + clipName(),
+                "Exportar como imagen (PNG)…"};
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle("Fotograma " + (frame + 1))
                 .setItems(items, (d, w) -> {
@@ -2143,6 +2214,8 @@ public final class MotionActivity extends Activity
                         case 6: copyFrames(layer, frame, 1); break;
                         case 7: copyManyDialog(layer, frame); break;
                         case 8: pasteFrames(layer, frame); break;
+                        // dentro de un símbolo se exporta la escena en el fotograma donde está la instancia
+                        case 9: exportPngDialog(st.inSymbol() ? st.rootFrame() : frame); break;
                     }
                 }).show();
     }
@@ -2354,7 +2427,7 @@ public final class MotionActivity extends Activity
                 "Importar imagen…", "Traer la mesa al frente",
                 "Sonido al mover la aguja: " + (prefs.getBoolean("scrub", true) ? "sí ✓" : "no"),
                 "Guardar solo en el archivo .dmo: " + (autoFile() ? "sí ✓" : "no"),
-                "Escenas de la película…"};
+                "Escenas de la película…", "Exportar este fotograma como imagen (PNG)…"};
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setItems(items, (d, w) -> {
                     switch (w) {
@@ -2393,6 +2466,7 @@ public final class MotionActivity extends Activity
                             break;
                         }
                         case 16: openScenes(); break;
+                        case 17: exportPngDialog(st.rootFrame()); break;
                         case 15: {
                             boolean on = !autoFile();
                             prefs.edit().putBoolean("autoFile", on).apply();

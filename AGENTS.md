@@ -340,7 +340,7 @@ en los dos teléfonos.
 3. Símbolos: ✅ gráfico (con ciclo, una vez, un fotograma), instancias, editar en el lugar. Falta: panel de
    biblioteca, clip de película, botón, color/filtros por instancia.
 4. Interpolación de forma, guía de movimiento, máscara, filtros, mezcla; operaciones entre trazados.
-5. Publicar: ✅ MP4 con sonido y ✅ capas de sonido; falta GIF y secuencia PNG.
+5. Publicar: ✅ MP4 con sonido y ✅ capas de sonido; ✅ fotograma suelto a PNG; falta GIF y secuencia PNG.
 6. Acciones simples, video de referencia, Lottie.
 
 ## Chequeo rápido sin Gradle
