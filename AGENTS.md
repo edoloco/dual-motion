@@ -69,6 +69,11 @@ vacío.
   codificador H.264 con su tiempo exacto f/fps (`eglPresentationTimeANDROID`); AAC con la mezcla. No volver a
   `lockCanvas`: así el tiempo es el del reloj, el codificador ve cientos de fps, se salta fotogramas y el sonido
   se descalza. Queda en Películas › DUAL Motion (MediaStore; en Android 9 archivo + permiso).
+- `Export.png` — un fotograma de la escena como PNG (☰ › Exportar este fotograma…, o mantener presionado un
+  fotograma en la línea de tiempo › Exportar como imagen). Tamaño normal/doble/cuádruple (máx. 4096 por lado),
+  fondo blanco o transparente. Dentro de un símbolo se exporta la escena en `st.rootFrame()`. Las imágenes se
+  cargan en segundo plano, se dibuja en el hilo de la pantalla y se guarda en segundo plano en Imágenes ›
+  DUAL Motion (`publishStream`, compartido con el MP4).
 - `Ui` — cristal blanco con verde, panel naranja, botones de símbolo (nombre al mantener), íconos de herramientas.
 
 ## Sincronía (igual que DUAL-Draw)
