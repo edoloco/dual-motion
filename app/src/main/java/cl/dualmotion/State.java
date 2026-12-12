@@ -9,11 +9,14 @@ import org.json.JSONObject;
  */
 public final class State {
     public static final int SEL = 0, SUB = 1, FREE = 2, PEN = 3, LINE = 4, RECT = 5, OVAL = 6, PENCIL = 7,
-            BRUSH = 8, BUCKET = 9, INK = 10, DROPPER = 11, ERASER = 12, HAND = 13;
+            BRUSH = 8, BUCKET = 9, INK = 10, DROPPER = 11, ERASER = 12, HAND = 13, TEXT = 14;
     public static final String[] NAMES = {"Selección", "Subselección", "Transformación libre", "Pluma", "Línea",
             "Rectángulo", "Óvalo", "Lápiz", "Pincel", "Cubo de pintura", "Bote de tinta", "Cuentagotas", "Borrador",
-            "Mano"};
+            "Mano", "Texto"};
     public static final int TOOLS = NAMES.length;
+    /** Orden en que se muestran las herramientas (el número de cada una no cambia: va guardado). */
+    public static final int[] ORDER = {SEL, SUB, FREE, PEN, TEXT, LINE, RECT, OVAL, PENCIL, BRUSH, BUCKET, INK,
+            DROPPER, ERASER, HAND};
 
     public int tool = PENCIL;
     public int stroke = 0xFF000000, fill = 0xFFF57C1F;

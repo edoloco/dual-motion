@@ -541,11 +541,11 @@ public final class MotionActivity extends Activity
         ts.addView(strip);
         toolBtns = new Ui.ToolButton[State.TOOLS];
         for (int i = 0; i < State.TOOLS; i++) {
-            final int tool = i;
-            Ui.ToolButton tb = new Ui.ToolButton(this, i);
+            final int tool = State.ORDER[i];
+            Ui.ToolButton tb = new Ui.ToolButton(this, tool);
             tb.setOnClickListener(v -> setTool(tool));
-            if (i == State.BUCKET) tb.setOnLongClickListener(v -> { setTool(State.BUCKET); showProps(true); return true; });
-            toolBtns[i] = tb;
+            if (tool == State.BUCKET) tb.setOnLongClickListener(v -> { setTool(State.BUCKET); showProps(true); return true; });
+            toolBtns[tool] = tb;
             strip.addView(tb, new LinearLayout.LayoutParams(dp(46), dp(44)));
         }
         top.addView(ts, new LinearLayout.LayoutParams(-1, dp(50)));
@@ -653,11 +653,11 @@ public final class MotionActivity extends Activity
                 line = new LinearLayout(this);
                 col.addView(line, new LinearLayout.LayoutParams(-1, dp(46)));
             }
-            final int tool = i;
-            Ui.ToolButton tb = new Ui.ToolButton(this, i);
+            final int tool = State.ORDER[i];
+            Ui.ToolButton tb = new Ui.ToolButton(this, tool);
             tb.setOnClickListener(v -> setTool(tool));
-            if (i == State.BUCKET) tb.setOnLongClickListener(v -> { setTool(State.BUCKET); Ui.toast(this, "Opciones del cubo en el panel de la derecha"); return true; });
-            toolBtns[i] = tb;
+            if (tool == State.BUCKET) tb.setOnLongClickListener(v -> { setTool(State.BUCKET); Ui.toast(this, "Opciones del cubo en el panel de la derecha"); return true; });
+            toolBtns[tool] = tb;
             line.addView(tb, new LinearLayout.LayoutParams(0, -1, 1));
         }
         return sv;
@@ -1624,6 +1624,10 @@ public final class MotionActivity extends Activity
             case "moEnter":
                 if (isView()) enterSymbol(m.optInt("l"), m.optInt("f"), m.optInt("i"));
                 break;
+            case "moText": // la mesa tocó con la herramienta Texto: se escribe aquí, en el principal
+                if (isView()) textDialog(m.optInt("i", -1), (float) m.optDouble("x"), (float) m.optDouble("y"),
+                        m.optJSONObject("s") == null ? null : MDoc.Shape.from(m.optJSONObject("s")));
+                break;
             case "moExit":
                 if (isView()) exitSymbol();
                 break;
@@ -2123,6 +2127,127 @@ public final class MotionActivity extends Activity
     }
 
     // ================================================================ editar un símbolo en el lugar
+    // ================================================================ herramienta Texto
+    @Override public void textAt(int index, float x, float y) {
+        MDoc.Layer L = lay(st.layer);
+        MDoc.Key k = L == null ? null : MDoc.shown(L, st.frame);
+        MDoc.Shape old = k != null && index >= 0 && index < k.shapes.size() && k.shapes.get(index).isText()
+                ? k.shapes.get(index) : null;
+        if (old == null) index = -1;
+        if (isEdit()) { // en dos teléfonos se escribe en el principal (ahí está el teclado cómodo)
+            if (!connected) { Ui.toast(this, "Sin conexión con el principal"); return; }
+            try { send("moText", "i", index, "x", (double) x, "y", (double) y, "s", old == null ? JSONObject.NULL : old.toJson()); }
+            catch (JSONException ignored) { }
+            Ui.toast(this, old == null ? "Escribe el texto en el principal" : "Cambia el texto en el principal");
+            return;
+        }
+        textDialog(index, x, y, old);
+    }
+
+    /**
+     * Escribir un texto nuevo (index -1, con su esquina en x, y) o cambiar uno que ya está (index, old): letra,
+     * tamaño, negrita y cursiva. Color = el de relleno. Dejarlo vacío borra el texto.
+     */
+    private void textDialog(final int index, final float x, final float y, final MDoc.Shape old) {
+        final int layer = st.layer, frame = st.frame;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        final EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        e.setSingleLine(false);
+        e.setMinLines(2);
+        e.setMaxLines(6);
+        e.setHint("Escribe aquí");
+        if (old != null) { e.setText(old.txt); e.setSelection(e.getText().length()); }
+        box.addView(e, new LinearLayout.LayoutParams(-1, -2));
+
+        final int[] font = {old != null ? old.tfont : prefs.getInt("txtFont", 0)};
+        final int[] style = {old != null ? old.tstyle : prefs.getInt("txtStyle", 0)};
+        final float[] size = {old != null ? old.tsize : prefs.getFloat("txtSize", Math.max(12, Math.round(doc.h / 15f)))};
+
+        final android.widget.Spinner sp = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter<String> ad = new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_item, Render.FONTS);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sp.setAdapter(ad);
+        sp.setSelection(font[0]);
+        box.addView(Ui.label(this, "Letra", 12, 0xFF555555));
+        box.addView(sp);
+
+        final TextView sl = Ui.label(this, "", 12, 0xFF555555);
+        sl.setPadding(0, dp(8), 0, 0);
+        box.addView(sl);
+        final SeekBar sb = new SeekBar(this);
+        final int MIN = 6, MAX = 300;
+        sb.setMax(MAX - MIN);
+        sb.setProgress(Math.max(0, Math.min(MAX - MIN, Math.round(size[0]) - MIN)));
+        sl.setText("Tamaño: " + Math.round(size[0]));
+        box.addView(sb);
+
+        LinearLayout row = new LinearLayout(this);
+        final android.widget.CheckBox bold = new android.widget.CheckBox(this), ital = new android.widget.CheckBox(this);
+        bold.setText("Negrita");
+        ital.setText("Cursiva");
+        bold.setChecked((style[0] & 1) != 0);
+        ital.setChecked((style[0] & 2) != 0);
+        row.addView(bold);
+        row.addView(ital);
+        box.addView(row);
+
+        // el cuadro de escribir muestra la letra elegida
+        final Runnable look = () -> {
+            e.setTypeface(Render.typeface(font[0], style[0]));
+            e.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22);
+        };
+        look.run();
+        sp.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> a, View v, int pos, long id) { font[0] = pos; look.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> a) { }
+        });
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar b, int v, boolean user) { size[0] = v + MIN; sl.setText("Tamaño: " + (v + MIN)); }
+            @Override public void onStartTrackingTouch(SeekBar b) { }
+            @Override public void onStopTrackingTouch(SeekBar b) { }
+        });
+        bold.setOnCheckedChangeListener((b, on) -> { style[0] = on ? style[0] | 1 : style[0] & ~1; look.run(); });
+        ital.setOnCheckedChangeListener((b, on) -> { style[0] = on ? style[0] | 2 : style[0] & ~2; look.run(); });
+
+        AlertDialog.Builder bd = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle(old == null ? "Texto nuevo" : "Cambiar el texto")
+                .setView(box)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Listo", (d, w) -> {
+                    String t = e.getText().toString();
+                    while (t.endsWith("\n")) t = t.substring(0, t.length() - 1);
+                    prefs.edit().putInt("txtFont", font[0]).putInt("txtStyle", style[0]).putFloat("txtSize", size[0]).apply();
+                    if (t.trim().isEmpty()) {
+                        if (old != null) request(op("del", "l", layer, "f", frame, "is", new org.json.JSONArray().put(index)));
+                        return;
+                    }
+                    MDoc.Shape sh = old != null ? old.copy() : new MDoc.Shape();
+                    if (old == null) {
+                        sh.n = new float[]{x, y, x, y, x, y};
+                        sh.fill = st.fill != 0 ? st.fill : (st.stroke != 0 ? st.stroke : 0xFF000000);
+                        sh.stroke = 0;
+                        sh.width = 1;
+                    }
+                    sh.txt = t; sh.tfont = font[0]; sh.tstyle = style[0]; sh.tsize = size[0];
+                    sh.dirty();
+                    try {
+                        if (old == null) request(op("add", "l", layer, "f", frame, "s", sh.toJson()));
+                        else request(op("set", "l", layer, "f", frame, "is", new org.json.JSONArray().put(index),
+                                "ss", new org.json.JSONArray().put(sh.toJson())));
+                    } catch (JSONException ignored) { }
+                });
+        if (old != null) bd.setNeutralButton("Borrar", (d, w) ->
+                request(op("del", "l", layer, "f", frame, "is", new org.json.JSONArray().put(index))));
+        AlertDialog dlg = bd.create();
+        if (dlg.getWindow() != null)
+            dlg.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        dlg.show();
+        e.requestFocus();
+    }
+
     @Override public void enterSymbol(int layer, int frame, int index) {
         if (isEdit()) { send("moEnter", "l", layer, "f", frame, "i", index); return; } // lo decide el principal
         java.util.List<MDoc.Layer> ctx = doc.timeline(st.sym); // la escena, o el símbolo que se edita ahora

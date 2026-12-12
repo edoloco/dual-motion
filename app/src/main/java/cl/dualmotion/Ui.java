@@ -189,6 +189,15 @@ public final class Ui {
                 half.lineTo(11.5f, 22); half.close();
                 p.setStyle(Paint.Style.FILL); c.drawPath(half, p);
                 break;
+            case State.TEXT: { // una T con serifas
+                p.setStyle(Paint.Style.FILL);
+                c.drawRect(4.5f, 4, 19.5f, 7, p);      // barra de arriba
+                c.drawRect(10.5f, 4, 13.5f, 20, p);    // palo
+                c.drawRect(8, 18, 16, 20.5f, p);       // pie
+                c.drawRect(4.5f, 4, 6.5f, 9.5f, p);    // remates
+                c.drawRect(17.5f, 4, 19.5f, 9.5f, p);
+                break;
+            }
             case State.HAND:
                 p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.2f);
                 c.drawLine(8.5f, 12, 8.5f, 6, p); c.drawLine(11, 11, 11, 4, p);

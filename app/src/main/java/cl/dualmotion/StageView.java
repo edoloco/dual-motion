@@ -36,6 +36,9 @@ public final class StageView extends View {
         /** Doble toque en una instancia: editar su símbolo en el lugar. */
         void enterSymbol(int layer, int frame, int index);
         void exitSymbol();
+        /** Herramienta Texto: tocar un texto (index) para cambiarlo, o un lugar vacío (index -1) para escribir uno
+         *  nuevo con su esquina en x, y (coordenadas del clave). */
+        void textAt(int index, float x, float y);
         int shownFrame();
         boolean playing();
         String status();
@@ -179,6 +182,13 @@ public final class StageView extends View {
         ArrayList<MDoc.Shape> ss = new ArrayList<>();
         for (int i : sel) {
             MDoc.Shape sh = k.shapes.get(i).copy();
+            if (sh.isText()) { // el texto: su color es el de relleno; el trazo le pone un borde
+                if ("f".equals(which)) sh.fill = st.fill;
+                else if ("s".equals(which)) sh.stroke = st.stroke;
+                else if ("w".equals(which)) sh.width = st.width;
+                idx.add(i); ss.add(sh);
+                continue;
+            }
             if (sh.isObj()) continue; // los colores de un símbolo se cambian dentro de él; una imagen no tiene
             if ("s".equals(which)) { if (sh.brush) sh.stroke = st.fill != 0 ? st.fill : st.stroke; else sh.stroke = st.stroke; }
             else if ("f".equals(which)) { if (sh.brush) sh.stroke = st.fill != 0 ? st.fill : sh.stroke; else sh.fill = st.fill; }
@@ -871,7 +881,7 @@ public final class StageView extends View {
                 pts.add(new float[]{x, y});
                 temp = eraserPreview();
                 return;
-            case State.BUCKET: case State.INK: case State.DROPPER:
+            case State.BUCKET: case State.INK: case State.DROPPER: case State.TEXT:
                 return; // actúan al soltar
         }
     }
@@ -938,6 +948,9 @@ public final class StageView extends View {
                         MDoc.Key k = curKey();
                         if (hitI >= 0 && k != null && hitI < k.shapes.size() && k.shapes.get(hitI).isInst()) {
                             moving = false; enter(hitI); lastTap = 0; return;
+                        }
+                        if (hitI >= 0 && k != null && hitI < k.shapes.size() && k.shapes.get(hitI).isText() && editable()) {
+                            moving = false; lastTap = 0; host.textAt(hitI, x, y); return; // cambiar lo escrito
                         }
                         if (hitI < 0 && host.st().inSymbol()) { marquee = false; lastTap = 0; host.exitSymbol(); return; }
                     }
@@ -1032,6 +1045,18 @@ public final class StageView extends View {
                     host.submit(o);
                 }
                 return;
+            case State.TEXT: {
+                if (Math.hypot((x - sx) * s, (y - sy) * s) > 24 * dp || !editable()) return;
+                x = sx; y = sy;
+                MDoc.Key k = curKey();
+                int i = -1;
+                if (k != null) for (int j = k.shapes.size() - 1; j >= 0; j--) {
+                    MDoc.Shape sh = k.shapes.get(j);
+                    if (sh.isText() && Render.hit(sh, x, y, tol(), Render.HIT_FILL)) { i = j; break; }
+                }
+                host.textAt(i, x, y);
+                return;
+            }
             case State.BUCKET: {
                 // un toque con el dedo siempre se mueve un poco: solo un arrastre largo no pinta
                 if (Math.hypot((x - sx) * s, (y - sy) * s) > 24 * dp || !editable()) return;
@@ -1042,6 +1067,12 @@ public final class StageView extends View {
                 // un símbolo no se pinta desde afuera: se edita por dentro (como en Flash)
                 int top = Render.hitKey(k, x, y, 0, Render.HIT_FILL | Render.HIT_STROKE | Render.HIT_INSIDE);
                 if (top >= 0 && k.shapes.get(top).isImg()) { Ui.toast(getContext(), "Es una imagen: el cubo no la pinta"); return; }
+                if (top >= 0 && k.shapes.get(top).isText()) {
+                    MDoc.Shape tsh = k.shapes.get(top).copy(); // un texto se pinta entero con el color de relleno
+                    tsh.fill = st.fill;
+                    one(top, tsh);
+                    return;
+                }
                 if (top >= 0 && k.shapes.get(top).isInst()) {
                     Ui.toast(getContext(), "Es un símbolo: tócalo dos veces con Selección para pintarlo por dentro");
                     return;
@@ -1109,6 +1140,7 @@ public final class StageView extends View {
                 int i = Render.hitKey(k, x, y, tol(), Render.HIT_STROKE | Render.HIT_FILL);
                 if (i < 0) return;
                 MDoc.Shape sh = k.shapes.get(i);
+                if (sh.isText()) { host.picked(sh.stroke != 0 ? sh.stroke : st.stroke, sh.fill, sh.stroke != 0 ? sh.width : st.width); return; }
                 if (sh.isObj()) return;
                 if (sh.brush) host.picked(st.stroke, sh.stroke, Math.max(1, (sh.width - 2) / 3));
                 else host.picked(sh.stroke, sh.closed ? sh.fill : st.fill, sh.width);

@@ -291,6 +291,14 @@ en los dos teléfonos.
   papel cebolla ni modo contorno. Se interpolan en `lerpShape` (el ángulo por el camino corto). Panel "Efectos"
   en propiedades (con algo elegido); el principal manda `moCmd {c:"fx", fx}` y la mesa aplica `StageView.setFx` a
   todo lo elegido (orden `set`). `moSel` lleva los efectos del primero elegido (`fx`).
+- Herramienta Texto (`State.TEXT` = 14; se muestra después de la Pluma por `State.ORDER`, los números no cambian
+  porque van guardados). `Shape.txt` + `tsize`, `tfont` (0 sin serifa, 1 serifa, 2 máquina, 3 manuscrita/"casual"),
+  `tstyle` (1 negrita, 2 cursiva); JSON "tx","tz","tf","tb". Es un objeto (`isObj`): no lo tocan cubo de zonas,
+  pincel, borrador ni subselección; se toma por su rectángulo (`Render.textRect`, desde la esquina n[0],n[1]).
+  Color = relleno (el cubo encima lo repinta entero; cambiar relleno/trazo/grosor con él elegido); trazo = borde.
+  Tamaño se interpola; al separar un símbolo se escala. Tocar con Texto (o doble toque con Selección sobre un
+  texto) → `Host.textAt`; en dos teléfonos la mesa manda `moText {i,x,y,s}` y el cuadro para escribir se abre en
+  el PRINCIPAL (`textDialog`); vacío = borrar. Recuerda letra/tamaño/estilo en prefs (txtFont/txtSize/txtStyle).
 - Botonera de la mesa (`addStageBar`, a la derecha de la mesa en el extendido y en el modo solo), dos columnas:
   lo seleccionado ⏫ al frente, ▲ subir un lugar, ▼ bajar un lugar, ⏬ al fondo, 🗑 borrar; y ↶ ↷ ⏯ ⧉ 📋.
   Orden `order {is, to: front|back|up|down}`; `MDoc.reorder` da la permutación (la misma en la mesa para que la

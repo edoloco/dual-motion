@@ -42,6 +42,16 @@ public final class MDoc {
         public String img;
         public boolean isImg() { return img != null; }
         /**
+         * Texto (como la herramienta Texto de Flash): txt (puede tener saltos de línea) desde la esquina de arriba a
+         * la izquierda n[0], n[1]; tamaño de letra tsize (unidades del documento), letra tfont (0 sin serifa,
+         * 1 con serifa, 2 máquina de escribir, 3 manuscrita), tstyle (1 negrita, 2 cursiva). El color es el de
+         * relleno; si tiene trazo, se le dibuja un borde.
+         */
+        public String txt;
+        public float tsize = 32;
+        public int tfont, tstyle;
+        public boolean isText() { return txt != null; }
+        /**
          * Efectos (como Resplandor exterior y Sombra paralela de Photoshop / filtros de Flash 8). Color 0 = sin
          * efecto (el alfa del color es la opacidad). Resplandor: tamaño (desenfoque) e intensidad (1 = normal,
          * hasta 3). Sombra: tamaño, distancia y ángulo de la luz (120° = luz de arriba a la izquierda).
@@ -50,7 +60,7 @@ public final class MDoc {
         public float glowS = 10, glowI = 1, shadS = 6, shadD = 8, shadA = 120;
         public boolean hasFx() { return glowC != 0 || shadC != 0; }
         /** Objeto (símbolo o imagen): las herramientas de pintar no lo tocan desde afuera, como en Flash. */
-        public boolean isObj() { return sym != null || img != null; }
+        public boolean isObj() { return sym != null || img != null || txt != null; }
         transient Path path;
         transient RectF bounds;
 
@@ -70,6 +80,7 @@ public final class MDoc {
             s.sym = sym; s.first = first; s.loop = loop;
             s.sub = sub == null ? null : sub.clone();
             s.img = img;
+            s.txt = txt; s.tsize = tsize; s.tfont = tfont; s.tstyle = tstyle;
             s.glowC = glowC; s.glowS = glowS; s.glowI = glowI;
             s.shadC = shadC; s.shadS = shadS; s.shadD = shadD; s.shadA = shadA;
             return s;
@@ -126,6 +137,7 @@ public final class MDoc {
             if (sym != null) { o.put("y", sym); if (first != 0) o.put("ff", first); if (loop != 0) o.put("lp", loop); }
             if (sub != null && sub.length > 0) { JSONArray b = new JSONArray(); for (int v : sub) b.put(v); o.put("sub", b); }
             if (img != null) o.put("im", img);
+            if (txt != null) { o.put("tx", txt); o.put("tz", r2(tsize)); if (tfont != 0) o.put("tf", tfont); if (tstyle != 0) o.put("tb", tstyle); }
             if (glowC != 0) o.put("gl", new JSONArray().put(glowC).put(r2(glowS)).put(r2(glowI)));
             if (shadC != 0) o.put("sh", new JSONArray().put(shadC).put(r2(shadS)).put(r2(shadD)).put(r2(shadA)));
             return o;
@@ -146,6 +158,12 @@ public final class MDoc {
             s.width = (float) o.optDouble("w", 2);
             if (o.has("y")) { s.sym = o.optString("y"); s.first = Math.max(0, o.optInt("ff")); s.loop = clamp(o.optInt("lp"), 0, 2); }
             if (o.has("im")) s.img = o.optString("im");
+            if (o.has("tx")) {
+                s.txt = o.optString("tx");
+                s.tsize = (float) Math.max(2, Math.min(2000, o.optDouble("tz", 32)));
+                s.tfont = clamp(o.optInt("tf"), 0, 3);
+                s.tstyle = clamp(o.optInt("tb"), 0, 3);
+            }
             JSONArray gl = o.optJSONArray("gl"), sh = o.optJSONArray("sh");
             if (gl != null && gl.length() >= 3) {
                 s.glowC = gl.optInt(0); s.glowS = (float) gl.optDouble(1, 10); s.glowI = (float) gl.optDouble(2, 1);
@@ -366,10 +384,11 @@ public final class MDoc {
     private static Shape lerpShape(Shape a, Shape b, float e) {
         if (a.isInst() != b.isInst()) return a;
         if (!java.util.Objects.equals(a.img, b.img)) return a;
+        if (!java.util.Objects.equals(a.txt, b.txt) || a.tfont != b.tfont || a.tstyle != b.tstyle) return a;
         if (a.isInst() && !a.sym.equals(b.sym)) return a;
         if (a.n.length != b.n.length || a.closed != b.closed || !java.util.Arrays.equals(a.sub, b.sub)) return a;
         boolean same = a.width == b.width && a.stroke == b.stroke && a.fill == b.fill && java.util.Arrays.equals(a.n, b.n)
-                && a.sameFx(b);
+                && a.sameFx(b) && a.tsize == b.tsize;
         if (same) return a;
         Shape s = a.copy();
         if (a.isInst()) {
@@ -377,6 +396,7 @@ public final class MDoc {
             s.n = new float[]{x, y, x, y, x, y};
         } else for (int i = 0; i < s.n.length; i++) s.n[i] = lerp(a.n[i], b.n[i], e);
         s.width = lerp(a.width, b.width, e);
+        s.tsize = lerp(a.tsize, b.tsize, e);
         s.stroke = lerpColor(a.stroke, b.stroke, e);
         s.fill = lerpColor(a.fill, b.fill, e);
         // los efectos también se interpolan (un resplandor que crece, una sombra que se aleja…)
@@ -1308,6 +1328,7 @@ public final class MDoc {
                         s.n[j] = q[0]; s.n[j + 1] = q[1];
                     }
                     s.width *= scale;
+                    if (s.isText()) s.tsize *= scale;
                     if (p.alpha < 1) { s.stroke = mulAlpha(s.stroke, p.alpha); s.fill = mulAlpha(s.fill, p.alpha); }
                 }
                 s.translate(inst.n[0], inst.n[1]);

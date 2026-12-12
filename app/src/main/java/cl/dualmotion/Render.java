@@ -90,6 +90,7 @@ public final class Render {
     public static RectF bounds(MDoc.Shape s) {
         if (s.isInst()) { RectF r = new RectF(); instBounds(s, TOOLS.get().elapsed, r); return r; }
         if (s.isImg()) return imgRect(s, new RectF());
+        if (s.isText()) { if (s.bounds == null) s.bounds = textRect(s, new RectF()); return s.bounds; }
         if (s.bounds != null) return s.bounds;
         RectF r = new RectF();
         path(s).computeBounds(r, true);
@@ -108,6 +109,7 @@ public final class Render {
         if (s.hasFx() && tint == 0 && outline == 0 && t.sil == 0 && s != t.skip) effects(c, s, hair);
         if (s.isInst()) { instance(c, s, tint, outline, hair); return; }
         if (s.isImg()) { image(c, s, tint, outline, hair); return; }
+        if (s.isText()) { text(c, s, tint, outline, hair); return; }
         Path p = path(s);
         if (t.sil != 0) { // silueta: relleno y trazo del mismo color, con el desenfoque puesto
             if (s.fill != 0 && s.closed) c.drawPath(p, t.silF);
@@ -259,6 +261,92 @@ public final class Render {
             imgP.setAlpha(tint != 0 ? 0x55 : 0xFF);
             c.drawBitmap(b, null, r, imgP);
         }
+    }
+
+    // ---------------------------------------------------------------- texto
+    public static final String[] FONTS = {"Sin serifa", "Con serifa", "Máquina de escribir", "Manuscrita"};
+    private static final String[] FAMILIES = {"sans-serif", "serif", "monospace", "casual"};
+    private static final android.graphics.Typeface[][] faces = new android.graphics.Typeface[4][4];
+
+    static android.graphics.Typeface typeface(int font, int style) {
+        font = Math.max(0, Math.min(3, font)); style = Math.max(0, Math.min(3, style));
+        synchronized (faces) {
+            android.graphics.Typeface t = faces[font][style];
+            if (t == null) {
+                int st = (style & 1) != 0 && (style & 2) != 0 ? android.graphics.Typeface.BOLD_ITALIC
+                        : (style & 1) != 0 ? android.graphics.Typeface.BOLD
+                        : (style & 2) != 0 ? android.graphics.Typeface.ITALIC : android.graphics.Typeface.NORMAL;
+                t = android.graphics.Typeface.create(FAMILIES[font], st);
+                faces[font][style] = t;
+            }
+            return t;
+        }
+    }
+
+    /** Deja la letra del texto puesta en el pincel (tipo, tamaño, negrita y cursiva aunque la letra no las traiga). */
+    static Paint textPaint(MDoc.Shape s, Paint p) {
+        android.graphics.Typeface t = typeface(s.tfont, s.tstyle);
+        p.setTypeface(t);
+        p.setTextSize(Math.max(1, s.tsize));
+        int has = t == null ? 0 : t.getStyle();
+        p.setFakeBoldText((s.tstyle & 1) != 0 && (has & android.graphics.Typeface.BOLD) == 0);
+        p.setTextSkewX((s.tstyle & 2) != 0 && (has & android.graphics.Typeface.ITALIC) == 0 ? -0.22f : 0);
+        p.setTextAlign(Paint.Align.LEFT);
+        return p;
+    }
+
+    private static final Paint measureP = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    static String[] lines(MDoc.Shape s) { return (s.txt == null ? "" : s.txt).split("\n", -1); }
+
+    /** Rectángulo que ocupa el texto (desde su esquina n[0], n[1]). */
+    public static RectF textRect(MDoc.Shape s, RectF out) {
+        float w, h;
+        synchronized (measureP) {
+            textPaint(s, measureP);
+            String[] ls = lines(s);
+            w = 0;
+            for (String l : ls) w = Math.max(w, measureP.measureText(l));
+            Paint.FontMetrics fm = measureP.getFontMetrics();
+            h = (fm.descent - fm.ascent) + (ls.length - 1) * measureP.getFontSpacing();
+            if ((s.tstyle & 2) != 0) w += s.tsize * 0.2f; // la cursiva se sale un poco hacia la derecha
+        }
+        w = Math.max(w, s.tsize * 0.3f);
+        float e = s.stroke != 0 ? s.width / 2 : 0;
+        float x = s.n.length > 0 ? s.n[0] : 0, y = s.n.length > 1 ? s.n[1] : 0;
+        out.set(x - e, y - e, x + w + e, y + h + e);
+        return out;
+    }
+
+    private static void text(Canvas c, MDoc.Shape s, int tint, int outline, float hair) {
+        Tools t = TOOLS.get();
+        if (s.n.length < 2) return;
+        if (outline != 0) { // modo contorno: solo el marco
+            t.stroke.setColor(outline);
+            t.stroke.setStrokeWidth(hair);
+            c.drawRect(bounds(s), t.stroke);
+            return;
+        }
+        Paint fp, sp;
+        if (t.sil != 0) { fp = t.silF; sp = t.silS; }
+        else {
+            fp = t.fill; sp = t.stroke;
+            fp.setColor(tint != 0 ? withAlpha(tint, Math.min(0x99, tint >>> 24)) : s.fill);
+            sp.setColor(tint != 0 ? tint : s.stroke);
+        }
+        textPaint(s, fp);
+        textPaint(s, sp);
+        Paint.FontMetrics fm = fp.getFontMetrics();
+        float y = s.n[1] - fm.ascent, step = fp.getFontSpacing();
+        boolean doFill = s.fill != 0 || t.sil != 0 || tint != 0, doStroke = s.stroke != 0 && s.width > 0;
+        sp.setStrokeWidth(s.width);
+        for (String l : lines(s)) {
+            if (doFill) c.drawText(l, s.n[0], y, fp);
+            if (doStroke) c.drawText(l, s.n[0], y, sp);
+            y += step;
+        }
+        // el pincel se comparte: se deja como estaba para las demás formas
+        for (Paint q : new Paint[]{fp, sp}) { q.setTypeface(null); q.setFakeBoldText(false); q.setTextSkewX(0); }
     }
 
     // ---------------------------------------------------------------- símbolos gráficos
