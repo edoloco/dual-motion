@@ -1262,19 +1262,18 @@ public final class MDoc {
                 symbols.add(Y);
                 return true;
             }
-            case "order": { // al frente / atrás
+            case "order": { // al frente / atrás / subir o bajar un lugar
                 Key k = shown(L, f);
                 JSONArray is = m.optJSONArray("is");
                 if (k == null || is == null) return false;
                 ArrayList<Integer> list = indices(is, k.shapes.size());
-                if (list.isEmpty()) return false;
+                int[] perm = reorder(k.shapes.size(), list, m.optString("to"));
+                if (perm == null) return false;
                 push(pl);
                 k = editAt(L, f);
-                Collections.sort(list);
-                ArrayList<Shape> moved = new ArrayList<>();
-                for (int i = list.size() - 1; i >= 0; i--) moved.add(0, k.shapes.remove((int) list.get(i)));
-                if ("back".equals(m.optString("to"))) k.shapes.addAll(0, moved);
-                else k.shapes.addAll(moved);
+                if (k.shapes.size() != perm.length) return true;
+                ArrayList<Shape> old = new ArrayList<>(k.shapes);
+                for (int i = 0; i < perm.length; i++) k.shapes.set(i, old.get(perm[i]));
                 return true;
             }
         }
@@ -1462,6 +1461,33 @@ public final class MDoc {
 
     private static void poseInto(Pose p, Key k) {
         k.tx = p.tx; k.ty = p.ty; k.sx = p.sx; k.sy = p.sy; k.rot = p.rot; k.alpha = p.alpha; k.px = p.px; k.py = p.py;
+    }
+
+    /**
+     * Nuevo orden (de atrás hacia adelante) al mover los elementos sel: "front" / "back" = hasta adelante / hasta
+     * atrás; "up" / "down" = un lugar (como Avanzar / Retroceder de Flash). perm[i] = índice viejo que queda en i.
+     * null si no cambia nada.
+     */
+    static int[] reorder(int size, List<Integer> sel, String to) {
+        if (sel == null || sel.isEmpty() || size <= 0) return null;
+        boolean[] on = new boolean[size];
+        for (int i : sel) if (i >= 0 && i < size) on[i] = true;
+        ArrayList<Integer> o = new ArrayList<>();
+        for (int i = 0; i < size; i++) o.add(i);
+        if ("up".equals(to) || "down".equals(to)) {
+            boolean up = "up".equals(to);
+            if (up) { for (int i = size - 2; i >= 0; i--) if (on[o.get(i)] && !on[o.get(i + 1)]) Collections.swap(o, i, i + 1); }
+            else { for (int i = 1; i < size; i++) if (on[o.get(i)] && !on[o.get(i - 1)]) Collections.swap(o, i, i - 1); }
+        } else {
+            ArrayList<Integer> a = new ArrayList<>(), b = new ArrayList<>();
+            for (int i = 0; i < size; i++) (on[i] ? a : b).add(i);
+            o.clear();
+            if ("back".equals(to)) { o.addAll(a); o.addAll(b); } else { o.addAll(b); o.addAll(a); }
+        }
+        int[] perm = new int[size];
+        boolean same = true;
+        for (int i = 0; i < size; i++) { perm[i] = o.get(i); if (perm[i] != i) same = false; }
+        return same ? null : perm;
     }
 
     private static ArrayList<Integer> indices(JSONArray is, int size) {

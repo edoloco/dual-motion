@@ -379,12 +379,18 @@ public final class MotionActivity extends Activity
      * Así esas acciones están a mano mientras se dibuja, y la barra del principal no se llena.
      */
     private void addStageBar(FrameLayout box) {
-        LinearLayout b = new LinearLayout(this);
-        b.setOrientation(LinearLayout.VERTICAL);
-        b.setGravity(Gravity.CENTER_HORIZONTAL);
-        b.setPadding(dp(4), dp(4), dp(4), dp(4));
-        Ui.panel(b, Ui.glass(this));
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(dp(4), dp(4), dp(4), dp(4));
+        Ui.panel(row, Ui.glass(this));
         int s = isSolo() ? dp(34) : dp(42);
+        // columna de lo seleccionado (ordenar y borrar), a la izquierda de la de siempre
+        String[][] selItems = {
+                {"⏫", "Traer al frente lo seleccionado"}, {"▲", "Subir un lugar lo seleccionado"},
+                {"▼", "Bajar un lugar lo seleccionado"}, {"⏬", "Enviar al fondo lo seleccionado"},
+                {"🗑", "Borrar lo seleccionado"}};
+        Runnable[] selActs = {() -> cmd("front"), () -> cmd("up"), () -> cmd("down"), () -> cmd("back"), () -> cmd("delSel")};
+        row.addView(stageColumn(selItems, selActs, s));
         String[][] items = {
                 {"↶", "Deshacer"}, {"↷", "Rehacer"},
                 {"⏯", "Probar aquí: reproduce en la mesa con sonido; toca otra vez para parar"},
@@ -393,14 +399,25 @@ public final class MotionActivity extends Activity
         Runnable[] acts = {
                 () -> request(op("undo")), () -> request(op("redo")), this::playHere,
                 () -> copyFrames(st.layer, st.frame, 1), () -> pasteFrames(st.layer, st.frame)};
+        LinearLayout col = stageColumn(items, acts, s);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+        clp.leftMargin = dp(4);
+        row.addView(col, clp);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
+        lp.rightMargin = dp(8);
+        box.addView(row, lp);
+    }
+
+    private LinearLayout stageColumn(String[][] items, Runnable[] acts, int s) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER_HORIZONTAL);
         for (int i = 0; i < items.length; i++) {
             TextView t = Ui.sym(this, items[i][0], items[i][1], acts[i]);
             t.setTextSize(isSolo() ? 16 : 20);
             b.addView(t, lpMargins(s, s, 0, i == 0 ? 0 : dp(4), 0, 0));
         }
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
-        lp.rightMargin = dp(8);
-        box.addView(b, lp);
+        return b;
     }
 
     /** Principal y modo solo: herramientas | línea de tiempo (+ mesa en solo) | propiedades. */
@@ -931,6 +948,8 @@ public final class MotionActivity extends Activity
         LinearLayout edit2 = new LinearLayout(this);
         edit2.setPadding(0, dp(4), 0, 0);
         addBtn(edit2, "▼", "Enviar al fondo", () -> cmd("back"));
+        addBtn(edit2, "△", "Subir un lugar", () -> cmd("up"));
+        addBtn(edit2, "▽", "Bajar un lugar", () -> cmd("down"));
         addBtn(edit2, "⤢", "Ajustar la mesa a la pantalla", () -> cmd("fit"));
         addBtn(edit2, "☰", "Menú", this::menu);
         col.addView(edit2);
@@ -1507,6 +1526,8 @@ public final class MotionActivity extends Activity
                 case "delSel": stage.deleteSelection(); break;
                 case "front": stage.orderSelection(true); break;
                 case "back": stage.orderSelection(false); break;
+                case "up": stage.orderSelection("up"); break;
+                case "down": stage.orderSelection("down"); break;
                 case "fit": stage.fit(); break;
                 case "toSym": stage.convertToSymbol(); break;
                 case "editSym": stage.editSelectedSymbol(); break;

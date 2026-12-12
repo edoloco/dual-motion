@@ -84,7 +84,7 @@ vacío.
 - Al conectarse, el extendido manda `moFull {doc}`; el principal manda su `moState`.
 - `moState {tool, sc, fc, sw, l, f, on, ap?}`: `ap` = "s"/"f"/"w" aplica trazo/relleno/grosor a lo seleccionado.
 - `moPlay {on, f}` y `moTick {f}` (cada 1 s): cada teléfono corre su propio reloj y se corrige.
-- `moCmd {c}`: `delSel`, `front`, `back`, `fit` (la selección vive en la mesa). `moPick` (cuentagotas), `moSel {n}`.
+- `moCmd {c}`: `delSel`, `front`, `back`, `up`, `down`, `fit` (la selección vive en la mesa). `moPick` (cuentagotas), `moSel {n}`.
 - **Mesa visible**: el principal manda `moShow` al abrirse (o al conectarse) y `moHide` al irse a segundo plano
   (no si solo abrió un selector de archivos o un permiso: `keepStage`). El extendido responde `moVis {on}` y con
   `moHide` hace `moveTaskToBack`. El principal muestra "mesa a la vista / oculta (toca para mostrarla)".
@@ -291,7 +291,10 @@ en los dos teléfonos.
   papel cebolla ni modo contorno. Se interpolan en `lerpShape` (el ángulo por el camino corto). Panel "Efectos"
   en propiedades (con algo elegido); el principal manda `moCmd {c:"fx", fx}` y la mesa aplica `StageView.setFx` a
   todo lo elegido (orden `set`). `moSel` lleva los efectos del primero elegido (`fx`).
-- Botonera de la mesa (`addStageBar`, a la derecha de la mesa en el extendido y en el modo solo): ↶ ↷ ⏯ ⧉ 📋.
+- Botonera de la mesa (`addStageBar`, a la derecha de la mesa en el extendido y en el modo solo), dos columnas:
+  lo seleccionado ⏫ al frente, ▲ subir un lugar, ▼ bajar un lugar, ⏬ al fondo, 🗑 borrar; y ↶ ↷ ⏯ ⧉ 📋.
+  Orden `order {is, to: front|back|up|down}`; `MDoc.reorder` da la permutación (la misma en la mesa para que la
+  selección siga a los elementos y se pueda tocar varias veces). En el principal también △ ▽ junto a ▲ ▼.
   La barra de fotogramas del principal (F6, F7, F5＋, F5－, ⏯, ↝, ✂, 🖼) reparte el ancho con pesos para que todo
   quede a la vista (en el modo solo va con desplazamiento). El portapapeles de fotogramas se comparte: al copiar se
   manda `moClip {c}` al otro teléfono.

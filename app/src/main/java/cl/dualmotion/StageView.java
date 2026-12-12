@@ -198,13 +198,29 @@ public final class StageView extends View {
         notifySel();
     }
 
-    public void orderSelection(boolean front) {
+    public void orderSelection(boolean front) { orderSelection(front ? "front" : "back"); }
+
+    /**
+     * Ordena lo seleccionado: "front", "back", "up", "down". La selección sigue a los mismos elementos en su nuevo
+     * lugar, así se puede tocar varias veces seguidas.
+     */
+    public void orderSelection(String to) {
         validateSel();
-        if (sel.isEmpty()) { Ui.toast(getContext(), "No hay nada seleccionado"); return; }
+        if (sel.isEmpty()) { Ui.toast(getContext(), "Primero selecciona algo (herramienta Selección)"); return; }
+        MDoc.Key k = curKey();
+        int[] perm = k == null ? null : MDoc.reorder(k.shapes.size(), sel, to);
+        if (perm == null) {
+            Ui.toast(getContext(), "up".equals(to) || "front".equals(to) ? "Ya está adelante de todo" : "Ya está atrás de todo");
+            return;
+        }
         JSONObject o = op("order");
-        try { o.put("is", new JSONArray(sel)); o.put("to", front ? "front" : "back"); } catch (JSONException ignored) { }
-        sel.clear();
+        try { o.put("is", new JSONArray(sel)); o.put("to", to); } catch (JSONException ignored) { }
+        ArrayList<Integer> now = new ArrayList<>();
+        for (int i = 0; i < perm.length; i++) if (sel.contains(perm[i])) now.add(i);
         host.submit(o);
+        validateSel(); // si se creó un clave (intermedio de interpolación) la selección ya no vale
+        if (!sel.isEmpty()) { sel.clear(); sel.addAll(now); }
+        invalidate();
         notifySel();
     }
 
