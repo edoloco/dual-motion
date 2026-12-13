@@ -968,6 +968,18 @@ public final class MDoc {
                 if (l < 0 || l >= T.size() || to < 0 || to >= T.size() || l == to) return false;
                 push(-1); T.add(to, T.remove(l)); return true;
             }
+            case "imgName": {
+                Image im = image(m.optString("id"));
+                String nm = m.optString("name", "").trim();
+                if (im == null || nm.isEmpty()) return false;
+                push(-1); im.name = nm; return true;
+            }
+            case "sndName": {
+                Sound sd = sound(m.optString("id"));
+                String nm = m.optString("name", "").trim();
+                if (sd == null || nm.isEmpty()) return false;
+                push(-1); sd.name = nm; return true;
+            }
             case "symName": {
                 Symbol Y = symbol(m.optString("id"));
                 if (Y == null) return false;

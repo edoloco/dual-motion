@@ -85,6 +85,22 @@ final class Images {
         return null;
     }
 
+    /** Miniatura chica para la biblioteca (lee el archivo achicado; fuera del hilo de la pantalla). */
+    static Bitmap thumb(Context c, MDoc.Image im, int px) {
+        try {
+            File f = file(c, im.id, im.ext);
+            if (!f.isFile()) return null;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(f.getPath(), o);
+            int sample = 1;
+            while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= px) sample *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = sample;
+            return BitmapFactory.decodeFile(f.getPath(), o2);
+        } catch (Throwable e) { return null; }
+    }
+
     /** Para exportar a video: espera a que la imagen cargue (no se llama desde la pantalla). */
     static Bitmap getNow(MDoc d, String id) {
         synchronized (cache) { Bitmap b = cache.get(id); if (b != null) return b; }
@@ -207,6 +223,12 @@ final class Images {
     }
 
     private static final java.util.concurrent.ExecutorService sender = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    /** r corre en el hilo de la pantalla cuando ya salieron todos los archivos pedidos antes (así las órdenes que
+     *  usan la imagen viajan DESPUÉS de la imagen). */
+    static void afterSends(final Runnable r) {
+        sender.execute(() -> main.post(r));
+    }
 
     private static void sendNow(Context c, String id, String ext) {
         File f = file(c, id, ext);

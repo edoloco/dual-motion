@@ -291,6 +291,17 @@ en los dos teléfonos.
   papel cebolla ni modo contorno. Se interpolan en `lerpShape` (el ángulo por el camino corto). Panel "Efectos"
   en propiedades (con algo elegido); el principal manda `moCmd {c:"fx", fx}` y la mesa aplica `StageView.setFx` a
   todo lo elegido (orden `set`). `moSel` lleva los efectos del primero elegido (`fx`).
+- Biblioteca (`openLibrary`, botón 📚 de los controles y ☰ › Biblioteca; en el extendido manda `moCmd library` y se
+  abre en el principal): pestañas Símbolos / Imágenes / Sonidos con buscador (sin tildes ni mayúsculas, `norm`),
+  miniaturas (`Render.symbolThumb`, `Images.thumb`). Tocar = poner (`placeSymbol` centrado con `Render.symbolBox`,
+  evita ciclos con `symContains`; `placeImage`; `placeSound` en el cabezal). Mantener = renombrar (`symName`,
+  `imgName`, `sndName`). Aún no borra elementos (la biblioteca es común a escenas que pueden no estar cargadas).
+- Importar imagen, a prueba de teléfonos con poca memoria: Android puede cerrar la app mientras está abierto el
+  selector. Antes el principal volvía en capa 0 / fotograma 0, se lo mandaba al extendido y la imagen se rechazaba
+  si esa capa era de sonido (con aviso de "agregada" igual). Ahora: `onSaveInstanceState` guarda `st` ("dmSt") y se
+  restaura en `start`; `whenReady` deja la orden pendiente hasta que el principal tenga conexión y el documento
+  (`docReady`, al llegar `moFull`); `drawTarget` elige una capa de dibujo que sirva (o crea una); el archivo viaja
+  ANTES que las órdenes (`Images.afterSends`); si una orden `add` pedida falla, el extendido responde `moMsg`.
 - Herramienta Texto (`State.TEXT` = 14; se muestra después de la Pluma por `State.ORDER`, los números no cambian
   porque van guardados). `Shape.txt` + `tsize`, `tfont` (0 sin serifa, 1 serifa, 2 máquina, 3 manuscrita/"casual"),
   `tstyle` (1 negrita, 2 cursiva); JSON "tx","tz","tf","tb". Es un objeto (`isObj`): no lo tocan cubo de zonas,

@@ -421,6 +421,49 @@ public final class Render {
         return out;
     }
 
+    /**
+     * Lo que ocupa un símbolo (en sus coordenadas) en su primer cuadro con dibujo; devuelve ese cuadro.
+     * Para la biblioteca: centrar la instancia que se pone y dibujar la miniatura.
+     */
+    public static int symbolBox(MDoc d, MDoc.Symbol Y, RectF out) {
+        Tools t = TOOLS.get();
+        MDoc was = t.doc;
+        t.doc = d;
+        t.depth++;
+        try {
+            out.setEmpty();
+            int len = Math.max(1, MDoc.length(Y.layers)), step = Math.max(1, len / 30);
+            for (int f = 0; f < len; f += step) {
+                contentBounds(Y.layers, f, out);
+                if (!out.isEmpty()) return f;
+            }
+            return 0;
+        } finally { t.depth--; t.doc = was; }
+    }
+
+    /** Miniatura cuadrada (px × px) de un símbolo, en su primer cuadro con dibujo. Hilo de la pantalla. */
+    public static android.graphics.Bitmap symbolThumb(MDoc d, MDoc.Symbol Y, int px) {
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
+        RectF r = new RectF();
+        int f = symbolBox(d, Y, r);
+        if (r.isEmpty()) return b;
+        Tools t = TOOLS.get();
+        MDoc was = t.doc;
+        int el = t.elapsed;
+        t.doc = d;
+        t.depth++;
+        try {
+            Canvas c = new Canvas(b);
+            float k = px * 0.88f / Math.max(1e-3f, Math.max(r.width(), r.height()));
+            c.translate(px / 2f, px / 2f);
+            c.scale(k, k);
+            c.translate(-r.centerX(), -r.centerY());
+            timeline(c, Y.layers, f, true, false, 0, 1 / k);
+        } catch (Throwable ignored) {
+        } finally { t.depth--; t.doc = was; t.elapsed = el; }
+        return b;
+    }
+
     /** Rectángulo que ocupa todo lo visible de una línea de tiempo en el fotograma f. */
     public static void contentBounds(java.util.List<MDoc.Layer> T, int f, RectF out) {
         Tools t = TOOLS.get();

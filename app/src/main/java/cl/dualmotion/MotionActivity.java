@@ -96,8 +96,17 @@ public final class MotionActivity extends Activity
     private TextView previewPlay, previewLoop, previewInfo;
 
     // ================================================================ ciclo de vida
+    /** Estado de la edición guardado por Android si cerró la app por memoria (p. ej. mientras se elegía una imagen). */
+    private String savedSt;
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (role != null && !isEdit()) out.putString("dmSt", st.toJson().toString());
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        savedSt = b == null ? null : b.getString("dmSt");
         Crash.install(this);
         prefs = getSharedPreferences("dm", MODE_PRIVATE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -115,6 +124,13 @@ public final class MotionActivity extends Activity
         if (EDIT.equals(r)) { setShowWhenLocked(true); setTurnScreenOn(true); }
         if (!isView()) { loadMovieOwner(); loadAutosave(); afterSceneLoaded(); }
         if (!isEdit()) restoreState();
+        // volvió después de que Android cerrara la app (poca memoria): se sigue en la misma capa y fotograma, y no
+        // en el primero (el principal le manda su estado al extendido apenas se conecta)
+        if (savedSt != null && !isEdit()) {
+            try { st.from(new JSONObject(savedSt)); } catch (Exception ignored) { }
+            if (isSolo()) clampState();
+        }
+        savedSt = null;
         if (isEdit()) buildEdit(); else buildMain();
         keepClearOfCutout(root);
         if (!isSolo()) { LinkService.start(this, role); LinkService.attach(this); }
@@ -747,6 +763,7 @@ public final class MotionActivity extends Activity
         addBtn(c, "↝", "Crear / quitar interpolación de movimiento", this::toggleTween);
         addBtn(c, "✂", "Cortar el sonido en el cabezal", this::cutClip);
         addBtn(c, "🖼", "Importar imagen", this::addImage);
+        addBtn(c, "📚", "Biblioteca: símbolos, imágenes y sonidos del documento", this::openLibrary);
         // copiar y pegar fotogramas van en la mesa y en el menú del fotograma (mantener presionado)
         if (!half()) { // acostado: todos a la vista, repartiendo el ancho (los anchos valen 1,5)
             for (int i = 0; i < c.getChildCount(); i++) {
@@ -1442,7 +1459,7 @@ public final class MotionActivity extends Activity
 
     /** Pide una orden: en solo se aplica aquí; en el principal se le pide al extendido (dueño del documento). */
     private static final java.util.Set<String> DOC_OPS = new java.util.HashSet<>(java.util.Arrays.asList(
-            "undo", "redo", "new", "load", "fps", "sndAdd", "symName"));
+            "undo", "redo", "new", "load", "fps", "sndAdd", "symName", "imgName", "sndName"));
 
     private void request(JSONObject o) {
         if (st.inSymbol() && !o.has("sym") && !DOC_OPS.contains(o.optString("op")))
@@ -1459,8 +1476,12 @@ public final class MotionActivity extends Activity
     }
 
     /** StageView y modo solo: aplica la orden y (en el extendido) la reenvía al principal, en orden. */
+    /** Si la última orden de submit cambió algo. */
+    private boolean lastOk;
+
     @Override public void submit(JSONObject o) {
-        if (!doc.apply(o)) return;
+        lastOk = doc.apply(o);
+        if (!lastOk) return;
         if (isEdit()) {
             try {
                 JSONObject m = new JSONObject(o.toString());
@@ -1521,6 +1542,7 @@ public final class MotionActivity extends Activity
     /** Acciones sobre la selección, que vive en la mesa (extendido). */
     private void cmd(String c) {
         if (c.startsWith("pick:")) { if (!isEdit()) pickHere(c.substring(5)); return; }
+        if ("library".equals(c)) { if (!isEdit()) openLibrary(); return; }
         if (stage != null) {
             switch (c) {
                 case "delSel": stage.deleteSelection(); break;
@@ -1574,7 +1596,7 @@ public final class MotionActivity extends Activity
                 Sounds.need(this, doc);
             }
         } else if (isView()) {
-            if (!on) stageShown = false;
+            if (!on) { stageShown = false; docReady = false; }
             if (on) { stateChanged(null); if (visible) askStage(); }
         }
         refreshAll();
@@ -1591,6 +1613,12 @@ public final class MotionActivity extends Activity
                 if (d != null) doc.load(d);
                 clampState();
                 stateChanged(null);
+                docReady = true;
+                if (!pendingReady.isEmpty()) {
+                    final ArrayList<Runnable> run = new ArrayList<>(pendingReady);
+                    pendingReady.clear();
+                    ui.postDelayed(() -> { for (Runnable r : run) r.run(); }, 200);
+                }
                 Sounds.need(this, doc);
                 Sounds.warm(this, doc);
                 Images.need(this, doc);
@@ -1644,7 +1672,16 @@ public final class MotionActivity extends Activity
             case "moFile": gotFile(m); break;
             case "moReq": {
                 JSONObject o = m.optJSONObject("op");
-                if (o != null && stage != null) { stage.clearSel(); submit(o); }
+                if (o != null && stage != null) {
+                    stage.clearSel();
+                    submit(o);
+                    if (!lastOk && "add".equals(o.optString("op"))) {
+                        MDoc.Layer FL = lay(o.optInt("l", -1));
+                        send("moMsg", "msg", FL == null ? "No se pudo poner: esa capa ya no existe"
+                                : FL.audio ? "No se pudo poner: la capa elegida es de sonido. Elige una capa de dibujo"
+                                : "No se pudo poner en la capa \"" + FL.name + "\"");
+                    }
+                }
                 break;
             }
             case "moState": {
@@ -1803,10 +1840,7 @@ public final class MotionActivity extends Activity
     private void addImage() {
         if (pickOnPrincipal("image")) return;
         if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
-        MDoc.Layer L = lay(st.layer);
-        if (L == null || L.audio) { Ui.toast(this, "Elige una capa de dibujo"); return; }
-        if (L.lock || !L.vis) { Ui.toast(this, "La capa está bloqueada u oculta"); return; }
-        Files.pickImage(this);
+        Files.pickImage(this); // la capa se revisa al ponerla (drawTarget): si no sirve, se usa otra
     }
 
     /** Llegó la imagen elegida: va al extendido y queda centrada en la mesa, en la capa y el fotograma actuales. */
@@ -1815,10 +1849,52 @@ public final class MotionActivity extends Activity
         Ui.toast(this, "Cargando la imagen…");
         Images.importUri(this, u, (im, err) -> {
             if (im == null) { Ui.toast(this, "No se pudo cargar la imagen: " + err); return; }
-            if (isView()) Images.sendFile(this, im.id, im.ext); // el archivo viaja antes que las órdenes
-            request(op("imgAdd", "id", im.id, "name", im.name, "ext", im.ext, "w", im.w, "h", im.h));
-            placeImage(im);
+            whenReady(() -> {
+                if (isView()) Images.sendFile(this, im.id, im.ext);
+                Images.afterSends(() -> { // las órdenes, cuando el archivo ya salió
+                    request(op("imgAdd", "id", im.id, "name", im.name, "ext", im.ext, "w", im.w, "h", im.h));
+                    placeImage(im);
+                });
+            });
         });
+    }
+
+    // ---- lo que espera a que el documento esté (el principal recién vuelto todavía no lo tiene)
+    private boolean docReady;
+    private final ArrayList<Runnable> pendingReady = new ArrayList<>();
+
+    /**
+     * Corre r ahora o, en el principal sin conexión o sin el documento todavía (p. ej. Android cerró la app
+     * mientras se elegía la imagen y recién está volviendo), apenas llegue el documento del extendido.
+     */
+    private void whenReady(Runnable r) {
+        if (!isView() || (connected && docReady)) { r.run(); return; }
+        pendingReady.add(r);
+        Ui.toast(this, "Se agrega apenas se conecte el extendido");
+    }
+
+    /**
+     * Capa donde poner algo (imagen, símbolo): la elegida si es de dibujo, visible y sin candado; si no, la
+     * primera que sirva (queda elegida); si no hay ninguna, una capa nueva arriba. -1 si no se puede.
+     */
+    private int drawTarget() {
+        java.util.List<MDoc.Layer> t = T();
+        MDoc.Layer L = lay(st.layer);
+        if (L != null && !L.audio && !L.lock && L.vis) return st.layer;
+        for (int i = 0; i < t.size(); i++) {
+            MDoc.Layer K = t.get(i);
+            if (!K.audio && !K.lock && K.vis) {
+                st.layer = i;
+                stateChanged(null);
+                Ui.toast(this, "Va en la capa \"" + K.name + "\" (la elegida " + (L == null ? "no existe" : L.audio ? "es de sonido" : "está bloqueada u oculta") + ")");
+                return i;
+            }
+        }
+        request(op("layerAdd", "at", 0));
+        st.layer = 0;
+        stateChanged(null);
+        Ui.toast(this, "Se creó una capa nueva para ponerlo");
+        return 0;
     }
 
     /** Pone una imagen de la biblioteca en el fotograma actual, centrada y achicada para caber. */
@@ -1828,6 +1904,7 @@ public final class MotionActivity extends Activity
         float w = im.w * k, h = im.h * k;
         float cx = doc.w / 2f, cy = doc.h / 2f;
         if (st.inSymbol()) { cx = 0; cy = 0; } // dentro de un símbolo: en su punto de registro
+        if (drawTarget() < 0) return;
         MDoc.Layer L = lay(st.layer);
         MDoc.Pose p = L == null ? null : MDoc.pose(L, st.frame);
         if (p != null && !st.inSymbol()) { cx -= p.tx; cy -= p.ty; }
@@ -1837,7 +1914,7 @@ public final class MotionActivity extends Activity
         s.stroke = 0;
         s.width = 0;
         try { request(op("add", "l", st.layer, "f", st.frame, "s", s.toJson())); } catch (JSONException ignored) { }
-        Ui.toast(this, "Imagen agregada: muévela con Selección o Transformación libre");
+        Ui.toast(this, "Imagen \"" + im.name + "\" en el fotograma " + (st.frame + 1) + ": muévela con Selección o Transformación libre");
     }
 
     /**
@@ -1849,12 +1926,19 @@ public final class MotionActivity extends Activity
         Ui.toast(this, "Leyendo el GIF…");
         Images.importGif(this, u, (frames, delays, name, err) -> {
             if (frames == null) { Ui.toast(this, "No se pudo cargar el GIF: " + err); return; }
-            if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
+            whenReady(() -> gifReady(frames, delays, name));
+        });
+    }
+
+    private void gifReady(java.util.List<MDoc.Image> frames, java.util.List<Integer> delays, String name) {
+        {
             if (frames.size() == 1) { // no es animado: una imagen más
                 MDoc.Image im = frames.get(0);
                 if (isView()) Images.sendFile(this, im.id, im.ext);
-                request(op("imgAdd", "id", im.id, "name", name, "ext", im.ext, "w", im.w, "h", im.h));
-                placeImage(im);
+                Images.afterSends(() -> {
+                    request(op("imgAdd", "id", im.id, "name", name, "ext", im.ext, "w", im.w, "h", im.h));
+                    placeImage(im);
+                });
                 return;
             }
             MDoc.Image im0 = frames.get(0);
@@ -1873,11 +1957,12 @@ public final class MotionActivity extends Activity
                     fr.put(new JSONObject().put("img", im.id).put("o", o).put("n", n));
                     o += n;
                 }
-                request(op("gifAdd", "images", ims, "frames", fr, "name", name, "at", st.layer, "f", st.frame,
-                        "x", cx - w / 2, "y", cy - h / 2, "w", w, "h", h));
-                Ui.toast(this, "GIF agregado: " + frames.size() + " cuadros en la capa \"" + name + "\" (" + o + " fotogramas)");
+                final JSONObject g = op("gifAdd", "images", ims, "frames", fr, "name", name, "at", st.layer, "f", st.frame,
+                        "x", cx - w / 2, "y", cy - h / 2, "w", w, "h", h);
+                final String msg = "GIF agregado: " + frames.size() + " cuadros en la capa \"" + name + "\" (" + o + " fotogramas)";
+                Images.afterSends(() -> { request(g); Ui.toast(this, msg); }); // la orden, después de los cuadros
             } catch (JSONException ignored) { }
-        });
+        }
     }
 
     @Override public void clipChange(int layer, int index, MDoc.Clip c) {
@@ -2127,6 +2212,224 @@ public final class MotionActivity extends Activity
     }
 
     // ================================================================ editar un símbolo en el lugar
+    // ================================================================ biblioteca (como la de Flash)
+    private int libTab; // 0 símbolos, 1 imágenes, 2 sonidos
+
+    /**
+     * Biblioteca del documento (común a todas las escenas): símbolos, imágenes y sonidos, con buscador. Tocar uno
+     * lo pone (símbolo e imagen en el centro de la mesa, en la capa y fotograma actuales; sonido en el cabezal);
+     * mantener presionado para cambiarle el nombre. Se abre siempre en el principal.
+     */
+    void openLibrary() {
+        if (isEdit()) {
+            if (!connected) { Ui.toast(this, "Sin conexión con el principal"); return; }
+            send("moCmd", "c", "library");
+            Ui.toast(this, "La biblioteca se abrió en el teléfono de arriba");
+            return;
+        }
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(6), dp(14), 0);
+        final EditText q = new EditText(this);
+        q.setHint("🔍 Buscar por nombre");
+        q.setSingleLine(true);
+        q.setInputType(InputType.TYPE_CLASS_TEXT);
+        box.addView(q, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout tabs = new LinearLayout(this);
+        box.addView(tabs, new LinearLayout.LayoutParams(-1, dp(40)));
+        final ScrollView sc = new ScrollView(this);
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        sc.addView(list);
+        int hgt = (int) (getResources().getDisplayMetrics().heightPixels * (half() ? 0.45f : 0.55f));
+        box.addView(sc, new LinearLayout.LayoutParams(-1, hgt));
+        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("📚 Biblioteca")
+                .setView(box)
+                .setNegativeButton("Cerrar", null)
+                .setNeutralButton("Importar imagen…", (d, w) -> addImage())
+                .create();
+        final TextView[] tb = new TextView[3];
+        final Runnable[] fill = new Runnable[1];
+        String[] names = {"Símbolos", "Imágenes", "Sonidos"};
+        int[] counts = {doc.symbols.size(), doc.images.size(), doc.sounds.size()};
+        for (int i = 0; i < 3; i++) {
+            final int k = i;
+            TextView t = new TextView(this);
+            t.setText(names[i] + " (" + counts[i] + ")");
+            t.setGravity(Gravity.CENTER);
+            t.setTextSize(13);
+            t.setOnClickListener(v -> { libTab = k; fill[0].run(); });
+            tabs.addView(t, new LinearLayout.LayoutParams(0, -1, 1));
+            tb[i] = t;
+        }
+        fill[0] = () -> {
+            for (int i = 0; i < 3; i++) {
+                boolean on = i == libTab;
+                tb[i].setTextColor(on ? 0xFFFFFFFF : 0xFF333333);
+                tb[i].setBackgroundColor(on ? 0xFFE8742A : 0xFFEEEEEE);
+            }
+            fillLibrary(list, libTab, norm(q.getText().toString()), dlg);
+            sc.scrollTo(0, 0);
+        };
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence a, int b, int c, int d) { }
+            @Override public void onTextChanged(CharSequence a, int b, int c, int d) { }
+            @Override public void afterTextChanged(android.text.Editable e) { fill[0].run(); }
+        });
+        if (counts[libTab] == 0) for (int i = 0; i < 3; i++) if (counts[i] > 0) { libTab = i; break; }
+        fill[0].run();
+        dlg.show();
+    }
+
+    /** Sin mayúsculas ni tildes (para buscar "camion" y encontrar "Camión"). */
+    private static String norm(String s) {
+        return java.text.Normalizer.normalize(s == null ? "" : s, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT).trim();
+    }
+
+    private void fillLibrary(LinearLayout list, int tab, String query, AlertDialog dlg) {
+        list.removeAllViews();
+        final int px = dp(52);
+        int shown = 0;
+        if (tab == 0) {
+            java.util.Map<String, Integer> uses = symbolUses();
+            for (final MDoc.Symbol Y : doc.symbols) {
+                if (!query.isEmpty() && !norm(Y.name).contains(query)) continue;
+                int u = uses.containsKey(Y.id) ? uses.get(Y.id) : 0;
+                final android.widget.ImageView iv = libRow(list, "◈ " + Y.name,
+                        MDoc.length(Y.layers) + " cuadro(s) · " + (u == 0 ? "sin usar en esta escena" : "usado " + u + " vez/veces en esta escena"),
+                        () -> { dlg.dismiss(); placeSymbol(Y); },
+                        () -> renameLib("symName", Y.id, Y.name, dlg));
+                ui.post(() -> { try { iv.setImageBitmap(Render.symbolThumb(doc, Y, px)); } catch (Throwable ignored) { } });
+                shown++;
+            }
+        } else if (tab == 1) {
+            for (final MDoc.Image im : doc.images) {
+                if (!query.isEmpty() && !norm(im.name).contains(query)) continue;
+                final android.widget.ImageView iv = libRow(list, "🖼 " + im.name, im.w + " × " + im.h + " px",
+                        () -> { dlg.dismiss(); whenReady(() -> placeImage(im)); },
+                        () -> renameLib("imgName", im.id, im.name, dlg));
+                final android.content.Context app = getApplicationContext();
+                new Thread(() -> {
+                    android.graphics.Bitmap b = Images.thumb(app, im, px);
+                    if (b != null) ui.post(() -> iv.setImageBitmap(b));
+                }, "dm-miniatura").start();
+                shown++;
+            }
+        } else {
+            for (final MDoc.Sound sd : doc.sounds) {
+                if (!query.isEmpty() && !norm(sd.name).contains(query)) continue;
+                android.widget.ImageView iv = libRow(list, "♪ " + sd.name,
+                        String.format(Locale.US, "%d:%02d", sd.dur / 60000, (sd.dur / 1000) % 60) + " · tócalo para ponerlo en el cabezal",
+                        () -> { dlg.dismiss(); whenReady(() -> placeSound(sd, st.frame)); },
+                        () -> renameLib("sndName", sd.id, sd.name, dlg));
+                iv.setVisibility(View.GONE);
+                shown++;
+            }
+        }
+        if (shown == 0) {
+            String[] empty = {"Todavía no hay símbolos: selecciona un dibujo y conviértelo en símbolo (◈).",
+                    "Todavía no hay imágenes: impórtalas con 🖼.", "Todavía no hay sonidos: agrégalos con ☰ › Agregar sonido."};
+            TextView t = Ui.label(this, query.isEmpty() ? empty[tab] : "Nada con ese nombre.", 13, 0xFF777777);
+            t.setPadding(dp(4), dp(16), dp(4), dp(16));
+            list.addView(t);
+        }
+    }
+
+    /** Una fila de la biblioteca: miniatura, nombre y detalle. Devuelve la miniatura (se llena después). */
+    private android.widget.ImageView libRow(LinearLayout list, String name, String info, Runnable tap, Runnable hold) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(4), dp(6), dp(4), dp(6));
+        android.util.TypedValue tv = new android.util.TypedValue();
+        getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true);
+        row.setBackgroundResource(tv.resourceId);
+        android.widget.ImageView iv = new android.widget.ImageView(this);
+        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        iv.setBackgroundColor(0xFFF1F1F1);
+        row.addView(iv, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), 0, 0, 0);
+        TextView n = Ui.label(this, name, 15, 0xFF222222);
+        n.setSingleLine(true);
+        n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        col.addView(n);
+        col.addView(Ui.label(this, info, 12, 0xFF777777));
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        row.setOnClickListener(v -> tap.run());
+        row.setOnLongClickListener(v -> { hold.run(); return true; });
+        list.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return iv;
+    }
+
+    private void renameLib(final String opName, final String id, String now, final AlertDialog lib) {
+        final EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setText(now);
+        e.selectAll();
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("Cambiar el nombre")
+                .setView(e)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Listo", (d, w) -> {
+                    String nm = e.getText().toString().trim();
+                    if (nm.isEmpty()) return;
+                    request(op(opName, "id", id, "name", nm));
+                    lib.dismiss();
+                    ui.postDelayed(this::openLibrary, 350); // de nuevo, con el nombre nuevo
+                }).show();
+    }
+
+    /** Cuántas instancias de cada símbolo hay en la escena abierta (y dentro de sus símbolos). */
+    private java.util.Map<String, Integer> symbolUses() {
+        java.util.Map<String, Integer> u = new java.util.HashMap<>();
+        ArrayList<java.util.List<MDoc.Layer>> all = new ArrayList<>();
+        all.add(doc.layers);
+        for (MDoc.Symbol Y : doc.symbols) all.add(Y.layers);
+        for (java.util.List<MDoc.Layer> T : all)
+            for (MDoc.Layer L : T) for (MDoc.Key k : L.keys.values()) for (MDoc.Shape sh : k.shapes)
+                if (sh.isInst()) u.put(sh.sym, (u.containsKey(sh.sym) ? u.get(sh.sym) : 0) + 1);
+        return u;
+    }
+
+    /** ¿Y tiene adentro (a cualquier profundidad) una instancia del símbolo id? */
+    private boolean symContains(MDoc.Symbol Y, String id, java.util.Set<String> seen) {
+        if (Y == null || !seen.add(Y.id)) return false;
+        for (MDoc.Layer L : Y.layers) for (MDoc.Key k : L.keys.values()) for (MDoc.Shape sh : k.shapes) {
+            if (!sh.isInst()) continue;
+            if (sh.sym.equals(id) || symContains(doc.symbol(sh.sym), id, seen)) return true;
+        }
+        return false;
+    }
+
+    /** Pone una instancia del símbolo en el centro de la mesa (dentro de un símbolo: en su punto de registro). */
+    private void placeSymbol(MDoc.Symbol Y) {
+        if (st.inSymbol() && (Y.id.equals(st.sym) || symContains(Y, st.sym, new java.util.HashSet<>()))) {
+            Ui.toast(this, "No se puede: \"" + Y.name + "\" quedaría dentro de sí mismo");
+            return;
+        }
+        whenReady(() -> {
+            if (drawTarget() < 0) return;
+            RectF r = new RectF();
+            Render.symbolBox(doc, Y, r);
+            float cx = doc.w / 2f, cy = doc.h / 2f;
+            if (st.inSymbol()) { cx = 0; cy = 0; }
+            MDoc.Layer L = lay(st.layer);
+            MDoc.Pose p = L == null ? null : MDoc.pose(L, st.frame);
+            if (p != null && !st.inSymbol()) { cx -= p.tx; cy -= p.ty; }
+            if (!r.isEmpty()) { cx -= r.centerX(); cy -= r.centerY(); } // que se vea centrado
+            MDoc.Shape s = new MDoc.Shape();
+            s.sym = Y.id;
+            s.n = new float[]{cx, cy, cx, cy, cx, cy};
+            s.stroke = 0;
+            s.width = 0;
+            try { request(op("add", "l", st.layer, "f", st.frame, "s", s.toJson())); } catch (JSONException ignored) { }
+            Ui.toast(this, "Símbolo \"" + Y.name + "\" en el fotograma " + (st.frame + 1));
+        });
+    }
+
     // ================================================================ herramienta Texto
     @Override public void textAt(int index, float x, float y) {
         MDoc.Layer L = lay(st.layer);
@@ -2573,7 +2876,8 @@ public final class MotionActivity extends Activity
                 "Importar imagen…", "Traer la mesa al frente",
                 "Sonido al mover la aguja: " + (prefs.getBoolean("scrub", true) ? "sí ✓" : "no"),
                 "Guardar solo en el archivo .dmo: " + (autoFile() ? "sí ✓" : "no"),
-                "Escenas de la película…", "Exportar este fotograma como imagen (PNG)…"};
+                "Escenas de la película…", "Exportar este fotograma como imagen (PNG)…",
+                "Biblioteca (símbolos, imágenes y sonidos)…"};
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setItems(items, (d, w) -> {
                     switch (w) {
@@ -2613,6 +2917,7 @@ public final class MotionActivity extends Activity
                         }
                         case 16: openScenes(); break;
                         case 17: exportPngDialog(st.rootFrame()); break;
+                        case 18: openLibrary(); break;
                         case 15: {
                             boolean on = !autoFile();
                             prefs.edit().putBoolean("autoFile", on).apply();
