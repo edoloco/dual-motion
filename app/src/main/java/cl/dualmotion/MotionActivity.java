@@ -287,6 +287,7 @@ public final class MotionActivity extends Activity
         if (role == null) return;
         if (!isView()) snapshot(false);
         if (!isEdit()) saveState();
+        if (recorder != null && recStop != null) recStop.run(); // se fue de la app: se guarda lo grabado
     }
 
     @Override protected void onDestroy() {
@@ -762,6 +763,7 @@ public final class MotionActivity extends Activity
         addBtn(c, "⏯", "Probar aquí (Enter): reproduce en la mesa con sonido; toca otra vez para parar", this::playHere);
         addBtn(c, "↝", "Crear / quitar interpolación de movimiento", this::toggleTween);
         addBtn(c, "✂", "Cortar el sonido en el cabezal", this::cutClip);
+        addBtn(c, "🎙", "Grabar voz en una capa de sonido, desde el cabezal", this::recordVoice);
         addBtn(c, "🖼", "Importar imagen", this::addImage);
         addBtn(c, "📚", "Biblioteca: símbolos, imágenes y sonidos del documento", this::openLibrary);
         // copiar y pegar fotogramas van en la mesa y en el menú del fotograma (mantener presionado)
@@ -1411,7 +1413,7 @@ public final class MotionActivity extends Activity
         lastTick = System.currentTimeMillis();
         if (stage != null) stage.toolChanged();
         // el sonido suena en el principal (o en el modo solo), no en la mesa
-        if (!isEdit() && doc.hasAudio()) {
+        if (!isEdit() && doc.hasAudio() && !recMute) {
             Sounds.Plan plan = Sounds.plan(this, doc, false);
             audio.start(plan, (long) pf0 * 1000 / doc.fps, loop ? doc.durationMs() : 0);
         }
@@ -1543,6 +1545,7 @@ public final class MotionActivity extends Activity
     private void cmd(String c) {
         if (c.startsWith("pick:")) { if (!isEdit()) pickHere(c.substring(5)); return; }
         if ("library".equals(c)) { if (!isEdit()) openLibrary(); return; }
+        if ("rec".equals(c)) { if (!isEdit()) recordVoice(); return; }
         if (stage != null) {
             switch (c) {
                 case "delSel": stage.deleteSelection(); break;
@@ -1836,6 +1839,173 @@ public final class MotionActivity extends Activity
         else Ui.toast(this, "Sonido agregado: " + snd.name);
     }
 
+    // ================================================================ grabar voz (en el principal)
+    private android.media.MediaRecorder recorder;
+    private Runnable recStop;
+    /** Mientras se graba con la animación andando: sin los otros sonidos (que el micrófono no los recoja). */
+    private boolean recMute;
+
+    /**
+     * Graba con el micrófono desde el fotograma del cabezal; al detener, la voz queda como un sonido de la
+     * biblioteca y se pone en una capa de sonido libre (o nueva) desde ese fotograma. Opcional: la animación
+     * avanza mientras se habla, para doblar en sincronía.
+     */
+    void recordVoice() {
+        if (isEdit()) {
+            if (!connected) { Ui.toast(this, "Sin conexión con el principal"); return; }
+            send("moCmd", "c", "rec");
+            Ui.toast(this, "Graba desde el teléfono de arriba (ahí está el micrófono que se usa)");
+            return;
+        }
+        if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
+        if (st.inSymbol()) { Ui.toast(this, "El sonido va en la escena: sal del símbolo primero"); return; }
+        if (recorder != null) return;
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            keepStage = true;
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 11);
+            return;
+        }
+        if (playing) stopHere();
+        final int from = st.rootFrame();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(10), dp(20), dp(6));
+        final TextView time = Ui.label(this, "0:00.0", 34, 0xFF222222);
+        time.setGravity(Gravity.CENTER);
+        box.addView(time, new LinearLayout.LayoutParams(-1, -2));
+        // nivel del micrófono
+        final View level = new View(this);
+        level.setBackgroundColor(0xFF2FA866);
+        final FrameLayout lvBox = new FrameLayout(this);
+        lvBox.setBackgroundColor(0xFFEAEAEA);
+        lvBox.addView(level, new FrameLayout.LayoutParams(0, -1));
+        LinearLayout.LayoutParams lvp = new LinearLayout.LayoutParams(-1, dp(8));
+        lvp.topMargin = dp(6); lvp.bottomMargin = dp(10);
+        box.addView(lvBox, lvp);
+        final TextView info = Ui.label(this, "Empieza en el fotograma " + (from + 1) + ". Toca ● Grabar y habla.", 13, 0xFF555555);
+        box.addView(info);
+        final android.widget.CheckBox play = new android.widget.CheckBox(this);
+        play.setText("Reproducir la animación mientras grabo (para doblar)");
+        play.setChecked(prefs.getBoolean("recPlay", true));
+        box.addView(play);
+        final android.widget.CheckBox hear = new android.widget.CheckBox(this);
+        hear.setText("Escuchar los otros sonidos (mejor con audífonos)");
+        hear.setChecked(prefs.getBoolean("recHear", false));
+        box.addView(hear);
+        final TextView go = new TextView(this);
+        go.setText("●  Grabar");
+        go.setTextSize(20);
+        go.setGravity(Gravity.CENTER);
+        go.setTextColor(0xFFFFFFFF);
+        go.setBackgroundColor(0xFFD93025);
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, dp(56));
+        gp.topMargin = dp(12);
+        box.addView(go, gp);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("🎙 Grabar voz")
+                .setView(box)
+                .setNegativeButton("Cancelar", null)
+                .setCancelable(false)
+                .create();
+        final File tmp = new File(getCacheDir(), "voz-" + System.currentTimeMillis() + ".m4a");
+        final long[] t0 = {0};
+        final boolean[] wasLoop = {false};
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> {
+            if (recorder == null) return;
+            long ms = System.currentTimeMillis() - t0[0];
+            time.setText(String.format(Locale.US, "%d:%02d.%d", ms / 60000, (ms / 1000) % 60, (ms / 100) % 10));
+            int amp = 0;
+            try { amp = recorder.getMaxAmplitude(); } catch (Exception ignored) { }
+            float lv = amp <= 0 ? 0 : (float) Math.min(1, Math.max(0, (20 * Math.log10(amp / 32767.0) + 50) / 50));
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) level.getLayoutParams();
+            lp.width = (int) (lvBox.getWidth() * lv);
+            level.setLayoutParams(lp);
+            level.setBackgroundColor(lv > 0.92f ? 0xFFD93025 : 0xFF2FA866);
+            ui.postDelayed(tick[0], 80);
+        };
+        // detener: keep = guardar lo grabado
+        final java.util.function.Consumer<Boolean> finish = keep -> {
+            if (recorder == null) return;
+            android.media.MediaRecorder r = recorder;
+            recorder = null;
+            recStop = null;
+            long ms = System.currentTimeMillis() - t0[0];
+            boolean ok = true;
+            try { r.stop(); } catch (Exception e) { ok = false; } // demasiado corta: no hay nada
+            r.release();
+            if (playing) stopPlay(false);
+            recMute = false;
+            loop = wasLoop[0];
+            st.setRootFrame(from);
+            stateChanged(null);
+            if (dlg.isShowing()) dlg.dismiss();
+            if (!keep || !ok || ms < 300) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                if (keep) Ui.toast(this, "La grabación quedó muy corta");
+                return;
+            }
+            int n = 1;
+            for (MDoc.Sound sd : doc.sounds) if (sd.name.startsWith("Voz ")) n++;
+            final String name = "Voz " + n;
+            Ui.toast(this, "Guardando la voz…");
+            Sounds.adoptFile(this, tmp, Sounds.newId(), "m4a", name, (snd, err) -> {
+                if (snd == null) { Ui.toast(this, "No se pudo guardar la voz: " + err); return; }
+                whenReady(() -> {
+                    if (!isSolo()) Sounds.sendFile(this, snd.id, snd.ext); // el archivo viaja antes que las órdenes
+                    request(op("sndAdd", "id", snd.id, "name", snd.name, "ext", snd.ext, "dur", snd.dur));
+                    placeSound(snd, from);
+                });
+            });
+        };
+        go.setOnClickListener(v -> {
+            if (recorder != null) { finish.accept(true); return; }
+            android.media.MediaRecorder r = new android.media.MediaRecorder();
+            try {
+                r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+                r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+                r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+                r.setAudioChannels(1);
+                r.setAudioSamplingRate(44100);
+                r.setAudioEncodingBitRate(96000);
+                r.setMaxDuration(20 * 60 * 1000);
+                r.setOutputFile(tmp.getPath());
+                r.prepare();
+                r.start();
+            } catch (Exception e) {
+                r.release();
+                Ui.toast(this, "No se pudo usar el micrófono: " + e.getMessage());
+                return;
+            }
+            recorder = r;
+            recStop = () -> finish.accept(true);
+            t0[0] = System.currentTimeMillis();
+            prefs.edit().putBoolean("recPlay", play.isChecked()).putBoolean("recHear", hear.isChecked()).apply();
+            play.setEnabled(false);
+            hear.setEnabled(false);
+            go.setText("■  Detener y poner en la capa de sonido");
+            go.setTextSize(16);
+            go.setBackgroundColor(0xFF333333);
+            info.setText("Grabando desde el fotograma " + (from + 1) + "…");
+            if (play.isChecked()) { // la animación avanza junto con la voz (en la mesa y en el principal)
+                wasLoop[0] = loop;
+                loop = false;
+                recMute = !hear.isChecked();
+                startPlay(from);
+                sendPlay(true, from);
+                refreshAll();
+            }
+            ui.post(tick[0]);
+        });
+        dlg.setOnShowListener(d -> dlg.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            if (recorder != null) finish.accept(false);
+            else dlg.dismiss();
+        }));
+        dlg.show();
+    }
+
     // ================================================================ imagen (siempre se elige en el principal)
     private void addImage() {
         if (pickOnPrincipal("image")) return;
@@ -2090,6 +2260,10 @@ public final class MotionActivity extends Activity
     @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
         super.onRequestPermissionsResult(code, perms, res);
         if (code == 9 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) exportVideo();
+        if (code == 11) {
+            if (res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) recordVoice();
+            else Ui.toast(this, "Sin permiso para el micrófono no se puede grabar");
+        }
         if (code == 10 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) exportPngDialog(pngFrame);
     }
 
@@ -2877,7 +3051,7 @@ public final class MotionActivity extends Activity
                 "Sonido al mover la aguja: " + (prefs.getBoolean("scrub", true) ? "sí ✓" : "no"),
                 "Guardar solo en el archivo .dmo: " + (autoFile() ? "sí ✓" : "no"),
                 "Escenas de la película…", "Exportar este fotograma como imagen (PNG)…",
-                "Biblioteca (símbolos, imágenes y sonidos)…"};
+                "Biblioteca (símbolos, imágenes y sonidos)…", "Grabar voz…"};
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setItems(items, (d, w) -> {
                     switch (w) {
@@ -2918,6 +3092,7 @@ public final class MotionActivity extends Activity
                         case 16: openScenes(); break;
                         case 17: exportPngDialog(st.rootFrame()); break;
                         case 18: openLibrary(); break;
+                        case 19: recordVoice(); break;
                         case 15: {
                             boolean on = !autoFile();
                             prefs.edit().putBoolean("autoFile", on).apply();

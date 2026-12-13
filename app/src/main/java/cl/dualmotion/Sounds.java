@@ -291,6 +291,45 @@ final class Sounds {
         }, "dm-importar").start();
     }
 
+    /** Nueva id de sonido. */
+    static String newId() {
+        return "s" + Long.toString(System.currentTimeMillis(), 36) + Integer.toString((int) (Math.random() * 1296), 36);
+    }
+
+    /**
+     * Adopta un archivo ya grabado (la voz): lo mueve a la carpeta de sonidos con la id dada, revisa que se pueda
+     * leer y calcula cuánto dura. done en el hilo de la pantalla.
+     */
+    static void adoptFile(final Context c, final File tmp, final String id, final String ext, final String name, final Done done) {
+        new Thread(() -> {
+            MDoc.Sound s = new MDoc.Sound();
+            s.id = id; s.ext = ext; s.name = name;
+            try {
+                File f = file(c, s.id, s.ext);
+                if (!tmp.renameTo(f)) {
+                    try (InputStream in = new FileInputStream(tmp); OutputStream out = new FileOutputStream(f)) {
+                        byte[] b = new byte[65536];
+                        int n;
+                        while ((n = in.read(b)) > 0) out.write(b, 0, n);
+                    }
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                }
+                Pcm p = pcm(c, s);
+                if (p == null || p.frames() == 0) {
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                    throw new Exception("la grabación quedó vacía");
+                }
+                s.dur = (int) ((long) p.frames() * 1000 / RATE);
+                main.post(() -> done.done(s, null));
+            } catch (Exception e) {
+                final String msg = e.getMessage() != null ? e.getMessage() : "error";
+                main.post(() -> done.done(null, msg));
+            }
+        }, "dm-voz").start();
+    }
+
     // ---------------------------------------------------------------- traspaso entre teléfonos
     private static final int CHUNK = 180 * 1024;
     private static final HashSet<String> asked = new HashSet<>();

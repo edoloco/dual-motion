@@ -291,6 +291,12 @@ en los dos teléfonos.
   papel cebolla ni modo contorno. Se interpolan en `lerpShape` (el ángulo por el camino corto). Panel "Efectos"
   en propiedades (con algo elegido); el principal manda `moCmd {c:"fx", fx}` y la mesa aplica `StageView.setFx` a
   todo lo elegido (orden `set`). `moSel` lleva los efectos del primero elegido (`fx`).
+- Grabar voz (`recordVoice`, botón 🎙 de los controles y ☰ › Grabar voz; en el extendido manda `moCmd rec`):
+  siempre en el principal/solo, permiso RECORD_AUDIO (código 11). MediaRecorder AAC mono 44,1 kHz a un .m4a del
+  caché, medidor de nivel con getMaxAmplitude. Empieza en el fotograma del cabezal; opción de reproducir la
+  animación mientras (sin bucle y, salvo que se pida, sin los otros sonidos: `recMute`). Al detener:
+  `Sounds.adoptFile` (lo mueve con id nueva, revisa que se lea y mide la duración) → `sndAdd` + `placeSound` en ese
+  fotograma (capa de sonido libre o nueva, nombre "Voz N"). Si la app pasa a segundo plano se guarda lo grabado.
 - Biblioteca (`openLibrary`, botón 📚 de los controles y ☰ › Biblioteca; en el extendido manda `moCmd library` y se
   abre en el principal): pestañas Símbolos / Imágenes / Sonidos con buscador (sin tildes ni mayúsculas, `norm`),
   miniaturas (`Render.symbolThumb`, `Images.thumb`). Tocar = poner (`placeSymbol` centrado con `Render.symbolBox`,
