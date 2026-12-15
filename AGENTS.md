@@ -380,3 +380,12 @@ en los dos teléfonos.
 
 `javac --release 17 -cp android.jar -d /tmp/out app/src/main/java/cl/dualmotion/*.java` (android.jar de API 28;
 el código no usa `R`).
+
+## Traspaso de escenas (FileXfer) — por qué llegaban rotas
+- Antes cada `moScnReq` abría su propio hilo de envío: si el principal pedía dos veces la misma escena (reproducir
+  la película y enseguida exportar), los trozos de las dos copias se mezclaban en el mismo `.part` y la copia podía
+  quedar empezando a la mitad ("se esperaba '{' y vino '.'" al exportar).
+- Ahora: una sola fila de envío (`FileXfer.ex`) sin duplicados (`queued`); cada trozo lleva `len`; `receive`
+  exige trozos en orden y el tamaño final, y devuelve DONE / WAIT / BROKEN. En el principal, BROKEN pide la escena
+  de nuevo (hasta 3 veces); `withScenes` no repite un pedido en curso (salvo que pasen 20 s). Si exportar falla,
+  `dropSceneCopies` borra las copias para traerlas frescas; el error nombra la escena que no se pudo leer.

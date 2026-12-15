@@ -44,6 +44,7 @@ final class Export {
     static final class Src {
         File file;
         int frames, fps, w, h;
+        String name = "";
     }
 
     /**
@@ -77,7 +78,7 @@ final class Export {
             if (s == null) continue;
             Src x = new Src();
             x.file = id.equals(m.cur) || files == null ? liveFile : files.get(id);
-            x.frames = s.frames; x.fps = s.fps; x.w = s.w; x.h = s.h;
+            x.frames = s.frames; x.fps = s.fps; x.w = s.w; x.h = s.h; x.name = s.name;
             if (x.file != null) srcs.add(x);
         }
         new Thread(() -> {
@@ -151,6 +152,7 @@ final class Export {
                 MDoc d = new MDoc(); // cada escena se abre solo mientras se dibuja
                 try (java.io.Reader r = new java.io.InputStreamReader(new java.io.FileInputStream(s.file),
                         java.nio.charset.StandardCharsets.UTF_8)) { d.loadStream(r); }
+                catch (Exception e) { throw new Exception("la escena \"" + s.name + "\" no se pudo leer (" + e.getMessage() + ")"); }
                 for (MDoc.Image im : d.images) Images.getNow(d, im.id); // las imágenes, listas antes de dibujar
                 int n = Math.min(s.frames, d.length());
                 for (int f = 0; f < s.frames && !cancel; f++) {

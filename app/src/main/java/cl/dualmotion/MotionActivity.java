@@ -2245,7 +2245,13 @@ public final class MotionActivity extends Activity
             @Override public void finished(Uri uri, String error) {
                 ui.post(() -> {
                     try { dlg.dismiss(); } catch (Exception ignored) { }
-                    if (uri == null) { Ui.toast(MotionActivity.this, "No se pudo exportar: " + error); return; }
+                    if (uri == null) {
+                        // una copia de escena dañada no debe quedar: la próxima vez se trae de nuevo
+                        if (isView() && error != null && !error.startsWith("Cancelado")) dropSceneCopies();
+                        Ui.toast(MotionActivity.this, "No se pudo exportar: " + error
+                                + (isView() && error != null && !error.startsWith("Cancelado") ? ". Inténtalo de nuevo" : ""));
+                        return;
+                    }
                     exported(uri, name);
                 });
             }
@@ -3767,6 +3773,16 @@ public final class MotionActivity extends Activity
     // ---------------------------------------------------------------- principal: copias y miniaturas
     private final java.util.HashMap<String, Integer> cachedRev = new java.util.HashMap<>();
     private final java.util.HashSet<String> fetching = new java.util.HashSet<>();
+    private final java.util.HashMap<String, Integer> retries = new java.util.HashMap<>();
+    private final java.util.HashMap<String, Long> reqAt = new java.util.HashMap<>();
+
+    /** Olvida las copias de escenas del principal (si una llegó rota, la próxima vez se traen de nuevo). */
+    private void dropSceneCopies() {
+        cachedRev.clear();
+        File[] old = sceneCache().listFiles((dir, n) -> n.endsWith(".json") || n.endsWith(".part"));
+        if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
+            f.delete();
+    }
     private Runnable afterFetch;
 
     private void gotProj(JSONObject p) {
@@ -3822,7 +3838,17 @@ public final class MotionActivity extends Activity
         String id = m.optString("id"), k = m.optString("k");
         if (!FileXfer.safeId(id)) return;
         if ("scn".equals(k) && isView()) {
-            if (FileXfer.receive(sceneSrcFile(id), m)) {
+            int got = FileXfer.receive(sceneSrcFile(id), m);
+            if (got == FileXfer.BROKEN) { // llegó incompleta: se pide de nuevo (pocas veces)
+                int tries = retries.containsKey(id) ? retries.get(id) : 0;
+                retries.put(id, tries + 1);
+                if (tries < 3 && fetching.contains(id)) send("moScnReq", "id", id);
+                else if (fetching.remove(id)) {
+                    Ui.toast(this, "Una escena no llegó bien del extendido. Inténtalo otra vez");
+                    if (fetching.isEmpty()) afterFetch = null;
+                }
+            } else if (got == FileXfer.DONE) {
+                retries.remove(id);
                 cachedRev.put(id, m.optInt("rev"));
                 fetching.remove(id);
                 if (fetching.isEmpty() && afterFetch != null) { Runnable r = afterFetch; afterFetch = null; r.run(); }
@@ -3858,11 +3884,19 @@ public final class MotionActivity extends Activity
         java.util.List<String> miss = missingScenes(ids);
         if (miss.isEmpty()) { then.run(); return; }
         if (!connected) { if (!quiet) Ui.toast(this, "Sin conexión con el extendido (ahí están las escenas)"); return; }
+        java.util.HashSet<String> already = new java.util.HashSet<>(fetching);
         fetching.clear();
         fetching.addAll(miss);
         afterFetch = then;
         if (!quiet) Ui.toast(this, "Trayendo " + miss.size() + (miss.size() == 1 ? " escena" : " escenas") + " del extendido…");
-        for (String id : miss) send("moScnReq", "id", id);
+        long now = System.currentTimeMillis();
+        for (String id : miss) {
+            Long at = reqAt.get(id);
+            if (already.contains(id) && at != null && now - at < 20000) continue;
+            reqAt.put(id, now);
+            retries.remove(id);
+            send("moScnReq", "id", id);
+        } // la que ya viene, no se pide dos veces
     }
 
     // ---------------------------------------------------------------- administrador de escenas (principal / solo)
