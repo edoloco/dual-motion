@@ -324,6 +324,25 @@ public final class MDoc {
         public float tx, ty, sx = 1, sy = 1, rot, alpha = 1, px, py;
     }
 
+    /** Clave sin transformar y sin punto de giro elegido (el punto se toma del centro del dibujo o del otro clave). */
+    static boolean noPivot(Key k) { return k.sx == 1 && k.sy == 1 && k.rot == 0 && k.px == 0 && k.py == 0; }
+
+    /**
+     * Cambia el punto de giro de un clave a (px, py) sin que el dibujo se mueva: corrige el traslado con la escala
+     * y el giro del clave.
+     */
+    static void setPivot(Key k, float px, float py, float oldPx, float oldPy) {
+        float dx = oldPx - px, dy = oldPy - py; // p - p'
+        // M(v) = giro(escala(v))
+        double a = Math.toRadians(k.rot);
+        float vx = dx * k.sx, vy = dy * k.sy;
+        float mx = (float) (vx * Math.cos(a) - vy * Math.sin(a)), my = (float) (vx * Math.sin(a) + vy * Math.cos(a));
+        k.tx += dx - mx;
+        k.ty += dy - my;
+        k.px = px;
+        k.py = py;
+    }
+
     /** Pose de la capa en f, o null si la capa no tiene nada ahí. */
     public static Pose pose(Layer L, int f) {
         if (f < 0 || f >= L.len) return null;
@@ -346,7 +365,11 @@ public final class MDoc {
         p.sx = lerp(A.sx, B.sx, e); p.sy = lerp(A.sy, B.sy, e);
         p.rot = lerp(A.rot, B.rot + 360f * A.spin, e);
         p.alpha = lerp(A.alpha, B.alpha, e);
-        p.px = lerp(A.px, B.px, e); p.py = lerp(A.py, B.py, e);
+        // un clave sin transformar no tiene punto de giro propio (da lo mismo dónde esté): usa el del otro, así el
+        // giro interpolado no se corre desde el rincón 0,0
+        float apx = A.px, apy = A.py, bpx = B.px, bpy = B.py;
+        if (noPivot(A)) { apx = bpx; apy = bpy; } else if (noPivot(B)) { bpx = apx; bpy = apy; }
+        p.px = lerp(apx, bpx, e); p.py = lerp(apy, bpy, e);
         p.key = between(L, A, B, f, e);
         return p;
     }
@@ -1122,6 +1145,27 @@ public final class MDoc {
                 if (m.has("a")) k.alpha = Math.max(0, Math.min(1, (float) m.getDouble("a")));
                 if (m.has("px")) k.px = (float) m.getDouble("px");
                 if (m.has("py")) k.py = (float) m.getDouble("py");
+                return true;
+            }
+            case "pivot": { // punto de giro (la bolita de Transformación libre) en el clave vigente y en los que
+                // están unidos a él por interpolación (si no, el giro interpolado se correría): {px, py, cx, cy}
+                Map.Entry<Integer, Key> e = f < L.len ? L.keys.floorEntry(f) : null;
+                if (e == null || !m.has("px")) return false;
+                float px = (float) m.getDouble("px"), py = (float) m.getDouble("py");
+                float cx = (float) m.optDouble("cx", px), cy = (float) m.optDouble("cy", py); // centro del dibujo
+                push(pl);
+                int a = e.getKey(), b = e.getKey();
+                for (Map.Entry<Integer, Key> q = L.keys.lowerEntry(a); q != null && q.getValue().tween; q = L.keys.lowerEntry(a)) a = q.getKey();
+                for (Map.Entry<Integer, Key> q = L.keys.floorEntry(b); q != null && q.getValue().tween; ) {
+                    Map.Entry<Integer, Key> nx = L.keys.higherEntry(q.getKey());
+                    if (nx == null) break;
+                    b = nx.getKey();
+                    q = nx;
+                }
+                for (Key k : L.keys.subMap(a, true, b, true).values()) {
+                    boolean none = noPivot(k);
+                    setPivot(k, px, py, none ? cx : k.px, none ? cy : k.py);
+                }
                 return true;
             }
             case "tween": { // crear / quitar interpolación de movimiento en el clave vigente

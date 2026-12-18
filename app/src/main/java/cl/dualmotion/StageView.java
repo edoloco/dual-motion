@@ -1333,7 +1333,15 @@ public final class StageView extends View {
     // la manija redonda de arriba (⟳) o un poco por fuera de las esquinas = girar (se pega cada 15° al pasar
     // cerca). Escala y giro son alrededor del centro.
     private MDoc.Pose xfPose, xf0;
-    private int xfMode; // 1 mover, 2 girar, 3 escalar
+    private int xfMode; // 1 mover, 2 girar, 3 escalar, 4 mover el punto de giro (la bolita)
+    private final float[] pvW = new float[2]; // dónde va la bolita mientras se arrastra (coordenadas de la capa)
+    private long pvTap; // último toque en la bolita (doble toque = al centro)
+
+    /** Punto de giro de la pose en coordenadas propias: el elegido o, si no tiene, el centro del dibujo (lb). */
+    private float[] pivotOf(MDoc.Pose p) {
+        boolean none = p.sx == 1 && p.sy == 1 && p.rot == 0 && p.px == 0 && p.py == 0;
+        return none ? new float[]{lb.centerX(), lb.centerY()} : new float[]{p.px, p.py};
+    }
     private int xfHx, xfHy;
     private float xfSx, xfSy, xfA0, xfVx, xfVy;
     private final RectF lb = new RectF();
@@ -1371,10 +1379,21 @@ public final class StageView extends View {
         if (p == null || !localBounds(p.key, lb)) { Ui.toast(getContext(), "No hay nada que transformar en este fotograma"); return; }
         if (!editable()) return;
         xf0 = copyPose(p);
-        // sin giro ni escala, el centro se puede cambiar sin mover nada: se usa el centro del dibujo
-        if (xf0.sx == 1 && xf0.sy == 1 && xf0.rot == 0) { xf0.px = lb.centerX(); xf0.py = lb.centerY(); }
+        // sin punto de giro elegido: el centro del dibujo (sin giro ni escala, cambiarlo no mueve nada)
+        float[] pv0 = pivotOf(xf0);
+        xf0.px = pv0[0]; xf0.py = pv0[1];
         float[] q = corners(xf0, lb);
         float t = tol();
+        // la bolita (punto de giro) primero: está dentro del cuadro y si no, no se podría tomar
+        if (Math.hypot(x - (xf0.px + xf0.tx), y - (xf0.py + xf0.ty)) < t * 1.2f) {
+            long now = System.currentTimeMillis();
+            if (now - pvTap < 350) { pvTap = 0; submitPivot(lb.centerX(), lb.centerY()); return; } // doble toque: al centro
+            pvTap = now;
+            xfMode = 4;
+            pvW[0] = xf0.px + xf0.tx; pvW[1] = xf0.py + xf0.ty;
+            xfPose = copyPose(xf0);
+            return;
+        }
         float[] rh = rotHandle(q, 1f / s);
         if (Math.hypot(x - rh[0], y - rh[1]) < t * 1.6f) xfMode = 2; // la manija de giro
         else for (int i = 0; i < 8; i++) {
@@ -1406,7 +1425,21 @@ public final class StageView extends View {
         if (xfPose == null) return;
         if (Math.hypot((x - sx) * s, (y - sy) * s) > 4 * dp) dragged = true;
         float cx0 = xf0.px + xf0.tx, cy0 = xf0.py + xf0.ty;
-        if (xfMode == 1) { xfPose.tx = xf0.tx + x - sx; xfPose.ty = xf0.ty + y - sy; }
+        if (xfMode == 4) { // la bolita: se pega a las manijas y al centro del cuadro al pasar cerca
+            float[] q = corners(xf0, lb);
+            float bx = x, by = y, best = tol() * 1.1f;
+            Render.matrix(xf0, mtx);
+            float[] c = {lb.centerX(), lb.centerY()};
+            mtx.mapPoints(c);
+            float[] cand = new float[18];
+            System.arraycopy(q, 0, cand, 0, 16);
+            cand[16] = c[0]; cand[17] = c[1];
+            for (int i = 0; i < 9; i++) {
+                float d = (float) Math.hypot(x - cand[i * 2], y - cand[i * 2 + 1]);
+                if (d < best) { best = d; bx = cand[i * 2]; by = cand[i * 2 + 1]; }
+            }
+            pvW[0] = bx; pvW[1] = by;
+        } else if (xfMode == 1) { xfPose.tx = xf0.tx + x - sx; xfPose.ty = xf0.ty + y - sy; }
         else if (xfMode == 2) {
             float a = (float) Math.atan2(y - cy0, x - cx0);
             float r = xf0.rot + (float) Math.toDegrees(a - xfA0);
@@ -1427,12 +1460,31 @@ public final class StageView extends View {
         int mode = xfMode;
         xfMode = 0;
         if (p == null || mode == 0 || !dragged) { invalidate(); return; }
+        if (mode == 4) { // de la capa a coordenadas propias del dibujo
+            Render.matrix(xf0, mtx).invert(inv);
+            float[] lp = {pvW[0], pvW[1]};
+            inv.mapPoints(lp);
+            pvTap = 0;
+            submitPivot(lp[0], lp[1]);
+            return;
+        }
         JSONObject o = op("xf");
         try {
             o.put("x", (double) p.tx); o.put("y", (double) p.ty); o.put("sx", (double) p.sx); o.put("sy", (double) p.sy);
             o.put("r", (double) p.rot); o.put("px", (double) p.px); o.put("py", (double) p.py);
         } catch (JSONException ignored) { }
         host.submit(o);
+    }
+
+    /** Nuevo punto de giro (coordenadas propias) para el clave y los unidos a él por interpolación. */
+    private void submitPivot(float px, float py) {
+        JSONObject o = op("pivot");
+        try {
+            o.put("px", (double) px); o.put("py", (double) py);
+            o.put("cx", (double) lb.centerX()); o.put("cy", (double) lb.centerY());
+        } catch (JSONException ignored) { }
+        host.submit(o);
+        invalidate();
     }
 
     private void drawFreeBox(Canvas c, float hair) {
@@ -1472,12 +1524,17 @@ public final class StageView extends View {
             c.drawText(deg, rh[0] + rr * 1.4f, rh[1] + rr * 0.4f, this.p);
         }
         // centro de giro
-        float cx0 = p.px + p.tx, cy0 = p.py + p.ty;
-        if (p.sx == 1 && p.sy == 1 && p.rot == 0) { cx0 = lb.centerX() + p.tx; cy0 = lb.centerY() + p.ty; }
-        p(Paint.Style.FILL, 0xFFFFFFFF, hair);
-        c.drawCircle(cx0, cy0, r, this.p);
+        float[] pv = pivotOf(p);
+        float cx0 = pv[0] + p.tx, cy0 = pv[1] + p.ty;
+        boolean moving = xfMode == 4 && xfPose != null;
+        if (moving) { cx0 = pvW[0]; cy0 = pvW[1]; }
+        float pr = r * 1.35f; // un poco más grande: se toma con el dedo
+        p(Paint.Style.FILL, moving ? Ui.BLUE : 0xFFFFFFFF, hair);
+        c.drawCircle(cx0, cy0, pr, this.p);
         p(Paint.Style.STROKE, Ui.INK, 1.2f * hair);
-        c.drawCircle(cx0, cy0, r, this.p);
+        c.drawCircle(cx0, cy0, pr, this.p);
+        c.drawLine(cx0 - pr * 0.5f, cy0, cx0 + pr * 0.5f, cy0, this.p);
+        c.drawLine(cx0, cy0 - pr * 0.5f, cx0, cy0 + pr * 0.5f, this.p);
     }
 
     /** Dónde va la manija de giro: 30 dp hacia afuera desde el medio del lado de arriba (sigue el giro). */

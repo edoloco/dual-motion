@@ -389,3 +389,12 @@ el código no usa `R`).
   exige trozos en orden y el tamaño final, y devuelve DONE / WAIT / BROKEN. En el principal, BROKEN pide la escena
   de nuevo (hasta 3 veces); `withScenes` no repite un pedido en curso (salvo que pasen 20 s). Si exportar falla,
   `dropSceneCopies` borra las copias para traerlas frescas; el error nombra la escena que no se pudo leer.
+
+## Punto de giro (la bolita de Transformación libre)
+- Se arrastra (`xfMode` 4, se toma antes que el cuadro); se pega a las 8 manijas y al centro; doble toque = al
+  centro del dibujo. Op `pivot {px, py, cx, cy}`: cambia el punto en el clave vigente Y en todos los claves unidos
+  a él por interpolación (si cada clave tuviera otro punto, el giro interpolado se correría), corrigiendo `tx/ty`
+  con `MDoc.setPivot` para que nada se mueva.
+- `MDoc.noPivot(k)`: clave sin transformar con px = py = 0 = "sin punto elegido" (se usa el centro del dibujo,
+  `cx/cy`). Al interpolar, un clave así toma el punto del otro clave (antes el centro de giro viajaba desde 0,0).
+
