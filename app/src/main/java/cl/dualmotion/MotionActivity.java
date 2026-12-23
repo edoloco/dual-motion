@@ -420,9 +420,26 @@ public final class MotionActivity extends Activity
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
         clp.leftMargin = dp(4);
         row.addView(col, clp);
+        // se pliega a una pestañita (más mesa para dibujar); la pestaña la vuelve a abrir
+        final LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setGravity(Gravity.END);
+        final TextView fold = Ui.label(this, "", 15, Ui.INK);
+        fold.setGravity(Gravity.CENTER);
+        Ui.panel(fold, Ui.glass(this));
+        wrap.addView(fold, lpMargins(dp(40), dp(30), 0, 0, 0, dp(4)));
+        wrap.addView(row);
+        final Runnable look = () -> {
+            boolean min = prefs.getBoolean("barMin", false);
+            row.setVisibility(min ? View.GONE : View.VISIBLE);
+            fold.setText(min ? "◂" : "▸");
+            fold.setContentDescription(min ? "Mostrar los botones de la mesa" : "Ocultar los botones de la mesa");
+        };
+        fold.setOnClickListener(v -> { prefs.edit().putBoolean("barMin", !prefs.getBoolean("barMin", false)).apply(); look.run(); });
+        look.run();
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
         lp.rightMargin = dp(8);
-        box.addView(row, lp);
+        box.addView(wrap, lp);
     }
 
     private LinearLayout stageColumn(String[][] items, Runnable[] acts, int s) {
@@ -546,6 +563,16 @@ public final class MotionActivity extends Activity
         final TextView tabT = tab("Línea de tiempo"), tabP = tab("Propiedades");
         head.addView(tabT, lpMargins(-2, dp(30), dp(4), 0, 0, 0));
         head.addView(tabP, lpMargins(-2, dp(30), dp(4), 0, 0, 0));
+        TextView pan = tab("⤢");
+        pan.setTextSize(16);
+        pan.setContentDescription("Paneles: elegir cuánto espacio deja a la mesa");
+        GradientDrawable pg = new GradientDrawable();
+        pg.setCornerRadius(dp(15));
+        pg.setColor(0x33FFFFFF);
+        pan.setBackground(pg);
+        pan.setTextColor(0xFFFFFFFF);
+        pan.setOnClickListener(v -> panelsMenu(v));
+        head.addView(pan, lpMargins(-2, dp(30), dp(4), 0, 0, 0));
         head.addView(new Ui.AeroClose(this, this::askQuit), lpMargins(dp(34), dp(34), dp(8), 0, 0, 0));
         top.addView(head);
 
@@ -579,9 +606,12 @@ public final class MotionActivity extends Activity
         content.addView(propsView, new FrameLayout.LayoutParams(-1, -1));
         top.addView(content, lpMargins(-1, 0, 0, dp(6), 0, 0));
         ((LinearLayout.LayoutParams) content.getLayoutParams()).weight = 1;
-        tabT.setOnClickListener(v -> showProps(false));
-        tabP.setOnClickListener(v -> showProps(true));
+        // en "solo herramientas", tocar una pestaña vuelve a mostrar todo con esa pestaña
+        tabT.setOnClickListener(v -> { if (panelLvl != 0) setPanels(0); showProps(false); });
+        tabP.setOnClickListener(v -> { if (panelLvl != 0) setPanels(0); showProps(true); });
         tabs = new TextView[]{tabT, tabP};
+        halfTop = top;
+        halfContent = content;
 
         player = new PlayerBar(this, this);
         top.addView(player, lpMargins(-1, dp(52), 0, dp(6), 0, 0));
@@ -589,6 +619,7 @@ public final class MotionActivity extends Activity
         cs.setHorizontalScrollBarEnabled(false);
         cs.addView(buildControls());
         top.addView(cs, lpMargins(-1, dp(46), 0, dp(6), 0, 0));
+        halfCtl = cs;
 
         // mitad de abajo: la mesa
         stage = new StageView(this, this);
@@ -599,8 +630,21 @@ public final class MotionActivity extends Activity
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, 0, 1);
         slp.setMargins(0, dp(6), 0, 0);
         col.addView(sBox, slp);
+        // mesa completa: un botón flotante en la esquina de la mesa trae los paneles de vuelta
+        panelsBack = Ui.label(this, "⤡ Paneles", 13, 0xFFFFFFFF);
+        panelsBack.setGravity(Gravity.CENTER);
+        panelsBack.setPadding(dp(10), 0, dp(10), 0);
+        GradientDrawable bb = new GradientDrawable();
+        bb.setCornerRadius(dp(15));
+        bb.setColor(0xCC333333);
+        panelsBack.setBackground(bb);
+        panelsBack.setOnClickListener(v -> panelsMenu(v));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, dp(32), Gravity.TOP | Gravity.START);
+        blp.setMargins(dp(8), dp(8), 0, 0);
+        sBox.addView(panelsBack, blp);
 
         showProps(false);
+        setPanels(prefs.getInt("panelLvl", 0));
         buildPreview();
         setContentView(root);
     }
@@ -608,6 +652,39 @@ public final class MotionActivity extends Activity
     private FrameLayout tlBox;
     private View propsView;
     private TextView[] tabs;
+
+    // ---- paneles a voluntad (un solo teléfono): 0 todo, 1 solo herramientas, 2 mesa completa
+    private int panelLvl;
+    private LinearLayout halfTop;
+    private View halfContent, halfCtl;
+    private TextView panelsBack;
+    private static final String[] PANEL_NAMES = {"Todo a la vista", "Solo herramientas (más mesa)", "Mesa completa (solo dibujar)"};
+
+    private void panelsMenu(View anchor) {
+        android.widget.PopupMenu pm = new android.widget.PopupMenu(this, anchor);
+        for (int i = 0; i < 3; i++) pm.getMenu().add(0, i, i, (i == panelLvl ? "● " : "○ ") + PANEL_NAMES[i]);
+        pm.setOnMenuItemClickListener(it -> { setPanels(it.getItemId()); return true; });
+        pm.show();
+    }
+
+    /** Cuánto espacio dejan los paneles a la mesa; se recuerda. */
+    private void setPanels(int lvl) {
+        if (halfTop == null) return;
+        panelLvl = Math.max(0, Math.min(2, lvl));
+        prefs.edit().putInt("panelLvl", panelLvl).apply();
+        boolean all = panelLvl == 0;
+        halfContent.setVisibility(all ? View.VISIBLE : View.GONE);
+        player.setVisibility(all ? View.VISIBLE : View.GONE);
+        halfCtl.setVisibility(all ? View.VISIBLE : View.GONE);
+        halfTop.setVisibility(panelLvl == 2 ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) halfTop.getLayoutParams();
+        lp.height = all ? 0 : -2; // arriba: la mitad, o solo lo que ocupe la tira de herramientas
+        lp.weight = all ? 1 : 0;
+        halfTop.setLayoutParams(lp);
+        if (tabs != null) for (TextView t : tabs) t.setAlpha(all ? 1f : 0.75f);
+        panelsBack.setVisibility(panelLvl == 2 ? View.VISIBLE : View.GONE);
+        if (panelLvl == 2) Ui.toast(this, "Mesa completa: toca \"⤡ Paneles\" para volver");
+    }
 
     private TextView tab(String name) {
         TextView t = Ui.label(this, name, 12, Ui.INK);
@@ -2231,19 +2308,86 @@ public final class MotionActivity extends Activity
         final android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(1000);
         box.addView(pb);
+        final TextView clock = Ui.label(this, "", 12, 0xFF777777); // tiempo y, si se queda quieto, el aviso
+        box.addView(clock);
+        final TextView warn = Ui.label(this, "", 13, 0xFFB3261E);
+        warn.setVisibility(View.GONE);
+        warn.setPadding(0, dp(6), 0, 0);
+        box.addView(warn);
+        // lo que se muestra y cuándo cambió por última vez (lo escriben los pasos desde el hilo de exportar)
+        final String[] what = {"Preparando…"};
+        final long[] changed = {System.currentTimeMillis()}, started = {System.currentTimeMillis()};
+        final String[] lastKey = {""};
+        final boolean[] over = {false};
+        final java.util.function.BiConsumer<String, String> show = (text, key) -> ui.post(() -> {
+            if (over[0]) return;
+            t.setText(text);
+            what[0] = text;
+            if (!key.equals(lastKey[0])) { lastKey[0] = key; changed[0] = System.currentTimeMillis(); }
+        });
         final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle("Exportando video").setView(box).setCancelable(false)
-                .setNegativeButton("Cancelar", (d, w) -> Export.cancel = true).show();
-        if (movie.order.isEmpty()) { try { dlg.dismiss(); } catch (Exception ignored) { } Ui.toast(this, "La película no tiene escenas (Escenas › Agregar a la película)"); return; }
+                .setNegativeButton("Cancelar", (d, w) -> Export.cancel = true)
+                .setNeutralButton("Copiar detalle", null).show();
+        // "Copiar detalle": qué hacía, hace cuánto y en qué línea está el hilo de exportar (para reportar el error)
+        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            StringBuilder sb = new StringBuilder();
+            sb.append("DUAL Motion ").append(Updater.installed(this)).append(" · ").append(android.os.Build.MANUFACTURER)
+                    .append(' ').append(android.os.Build.MODEL).append(" · Android ").append(android.os.Build.VERSION.RELEASE).append('\n');
+            sb.append("Exportando: ").append(what[0]).append('\n');
+            sb.append("Sin cambios hace ").append((System.currentTimeMillis() - changed[0]) / 1000).append(" s; total ")
+                    .append((System.currentTimeMillis() - started[0]) / 1000).append(" s\n");
+            if (!fetching.isEmpty()) sb.append("Escenas que faltan del extendido: ").append(fetching.size()).append('\n');
+            for (java.util.Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+                if (!e.getKey().getName().startsWith("dm-exportar")) continue;
+                sb.append("Hilo ").append(e.getKey().getName()).append(" (").append(e.getKey().getState()).append("):\n");
+                StackTraceElement[] tr = e.getValue();
+                for (int i = 0; i < Math.min(18, tr.length); i++) sb.append("  at ").append(tr[i]).append('\n');
+            }
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("DUAL Motion", sb.toString()));
+            Ui.toast(this, "Detalle copiado: pégalo en un mensaje para reportarlo");
+        });
+        // vigilante: cada segundo el tiempo; si un paso lleva mucho sin avanzar, se dice qué y qué hacer
+        final Runnable[] watch = new Runnable[1];
+        watch[0] = () -> {
+            if (over[0] || !dlg.isShowing()) return;
+            long now = System.currentTimeMillis(), still = (now - changed[0]) / 1000, all = (now - started[0]) / 1000;
+            clock.setText(String.format(Locale.US, "Tiempo: %d:%02d", all / 60, all % 60));
+            if (!fetching.isEmpty() && what[0].startsWith("Trayendo"))
+                t.setText("Trayendo las escenas del extendido… (faltan " + fetching.size() + ")");
+            int limit = what[0].startsWith("Leyendo") || what[0].startsWith("Codificando el sonido") ? 60 : 25;
+            if (still >= limit) {
+                warn.setVisibility(View.VISIBLE);
+                String why = what[0].startsWith("Trayendo") ? "Revisa que el extendido siga conectado y con DUAL Motion abierto."
+                        : what[0].startsWith("Iniciando el codificador") || what[0].startsWith("Iniciando el dibujo")
+                        ? "Puede que este teléfono no tenga un codificador de video compatible."
+                        : what[0].startsWith("Leyendo") ? "Los audios muy largos tardan; si no cambia en unos minutos, algo anda mal."
+                        : "Puede que el teléfono esté sin memoria o que algo se trabó.";
+                warn.setText("⚠ Lleva " + still + " s sin avanzar en: " + what[0] + "\n" + why
+                        + "\nPuedes esperar, cancelar o tocar \"Copiar detalle\" para reportarlo.");
+            } else warn.setVisibility(View.GONE);
+            ui.postDelayed(watch[0], 1000);
+        };
+        ui.postDelayed(watch[0], 1000);
+        if (movie.order.isEmpty()) { over[0] = true; try { dlg.dismiss(); } catch (Exception ignored) { } Ui.toast(this, "La película no tiene escenas (Escenas › Agregar a la película)"); return; }
         final java.util.HashMap<String, File> files = new java.util.HashMap<>();
         for (String id : movie.order) files.put(id, sceneSrcFile(id));
         final Movie mv = Movie.from(movie.toJson());
         final Export.Listener lis = new Export.Listener() {
             @Override public void progress(int done, int total) {
-                ui.post(() -> { pb.setProgress(done * 1000 / Math.max(1, total)); t.setText("Fotograma " + done + " de " + total); });
+                ui.post(() -> pb.setProgress(done * 1000 / Math.max(1, total)));
+                show.accept("Dibujando y codificando: fotograma " + done + " de " + total, "f" + done);
+            }
+            @Override public void step(String w, long n, long total) {
+                if (total > 0) {
+                    int pct = (int) (n * 100 / total);
+                    show.accept(w + " · " + pct + " %", w + pct);
+                } else show.accept(w, w);
             }
             @Override public void finished(Uri uri, String error) {
                 ui.post(() -> {
+                    over[0] = true;
                     try { dlg.dismiss(); } catch (Exception ignored) { }
                     if (uri == null) {
                         // una copia de escena dañada no debe quedar: la próxima vez se trae de nuevo
@@ -2257,9 +2401,10 @@ public final class MotionActivity extends Activity
             }
         };
         if (!missingScenes(mv.order).isEmpty()) {
-            if (!connected) { try { dlg.dismiss(); } catch (Exception ignored) { } Ui.toast(this, "Sin conexión con el extendido (ahí están las escenas)"); return; }
-            t.setText("Trayendo las escenas del extendido…");
+            if (!connected) { over[0] = true; try { dlg.dismiss(); } catch (Exception ignored) { } Ui.toast(this, "Sin conexión con el extendido (ahí están las escenas)"); return; }
+            show.accept("Trayendo las escenas del extendido…", "fetch");
         }
+        dlg.setOnDismissListener(d -> over[0] = true);
         withScenes(new ArrayList<>(mv.order), true, () -> { if (dlg.isShowing()) Export.startMovie(this, mv, doc, files, name, lis); });
     }
 

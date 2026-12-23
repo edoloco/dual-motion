@@ -36,7 +36,11 @@ final class Export {
     interface Listener {
         void progress(int done, int total);
         void finished(Uri uri, String error);
+        /** Qué se está haciendo ahora (para los pasos lentos que no son fotogramas); n/total = avance, o 0/0. */
+        default void step(String what, long n, long total) { }
     }
+
+    private static void step(Listener l, String what) { if (l != null) l.step(what, 0, 0); }
 
     static volatile boolean cancel;
 
@@ -84,14 +88,17 @@ final class Export {
         new Thread(() -> {
             File tmp = new File(c.getCacheDir(), "exportar.mp4");
             try {
+                step(l, "Guardando una copia de la escena abierta…");
                 if (cap != null) try (java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
                         new java.io.FileOutputStream(liveFile), java.nio.charset.StandardCharsets.UTF_8), 1 << 16)) {
                     cap.writeTo(w);
                 }
                 if (srcs.isEmpty()) throw new Exception("La película no tiene escenas");
+                step(l, "Leyendo los sonidos y la música (con audios largos tarda)…");
                 Sounds.Plan p = Movie.plan(c, m, true);
                 encode(srcs, p, tmp, l);
                 if (cancel) throw new Exception("Cancelado");
+                step(l, "Guardando el video en Películas › DUAL Motion…");
                 Uri u = publish(c, tmp, name);
                 l.finished(u, null);
             } catch (Exception e) {
@@ -121,7 +128,10 @@ final class Export {
 
         // 1) sonido completo a AAC (en memoria: es poco)
         ArrayList<Sample> audio = new ArrayList<>();
-        MediaFormat audioFmt = plan.isEmpty() ? null : encodeAudio(plan, durUs, audio);
+        if (!plan.isEmpty()) step(l, "Codificando el sonido…");
+        MediaFormat audioFmt = plan.isEmpty() ? null : encodeAudio(plan, durUs, audio, l);
+        if (cancel) throw new Exception("Cancelado");
+        step(l, "Iniciando el codificador de video de este teléfono…");
 
         // 2) video
         MediaFormat vf = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, W, H);
@@ -141,6 +151,7 @@ final class Export {
         android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(W, H, android.graphics.Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         try {
+            step(l, "Iniciando el dibujo (OpenGL)…");
             gl = new Gl(surface, W, H);
             android.graphics.Paint white = new android.graphics.Paint();
             white.setColor(0xFFFFFFFF);
@@ -150,10 +161,14 @@ final class Export {
             for (Src s : srcs) {
                 if (cancel) break;
                 MDoc d = new MDoc(); // cada escena se abre solo mientras se dibuja
+                step(l, "Abriendo la escena \"" + s.name + "\"…");
                 try (java.io.Reader r = new java.io.InputStreamReader(new java.io.FileInputStream(s.file),
                         java.nio.charset.StandardCharsets.UTF_8)) { d.loadStream(r); }
                 catch (Exception e) { throw new Exception("la escena \"" + s.name + "\" no se pudo leer (" + e.getMessage() + ")"); }
-                for (MDoc.Image im : d.images) Images.getNow(d, im.id); // las imágenes, listas antes de dibujar
+                for (int i = 0; i < d.images.size() && !cancel; i++) { // las imágenes, listas antes de dibujar
+                    if (l != null) l.step("Cargando las imágenes de \"" + s.name + "\"", i, d.images.size());
+                    Images.getNow(d, d.images.get(i).id);
+                }
                 int n = Math.min(s.frames, d.length());
                 for (int f = 0; f < s.frames && !cancel; f++) {
                     c.drawColor(0xFF000000);
@@ -166,6 +181,8 @@ final class Export {
                 }
                 t0 += s.frames * 1_000_000_000L / s.fps;
             }
+            if (cancel) throw new Exception("Cancelado");
+            step(l, "Terminando el video…");
             enc.signalEndOfInputStream();
             drain(enc, mux, tracks, started, audioFmt, audio, last, true);
         } finally {
@@ -310,7 +327,7 @@ final class Export {
     }
 
     /** Mezcla y codifica todo el sonido a AAC; devuelve su formato (con los datos de configuración). */
-    private static MediaFormat encodeAudio(Sounds.Plan plan, long durUs, ArrayList<Sample> out) throws Exception {
+    private static MediaFormat encodeAudio(Sounds.Plan plan, long durUs, ArrayList<Sample> out, Listener l) throws Exception {
         MediaFormat af = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, Sounds.RATE, 2);
         af.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
         af.setInteger(MediaFormat.KEY_BIT_RATE, 160_000);
@@ -324,8 +341,13 @@ final class Export {
         MediaFormat fmt = null;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean inDone = false;
+        long shown = 0, quiet = System.currentTimeMillis();
         try {
             while (true) {
+                long now = System.currentTimeMillis();
+                if (l != null && now - shown > 400) { shown = now; l.step("Codificando el sonido", pos, total); }
+                // el codificador de sonido dejó de entregar: no se espera para siempre
+                if (inDone && now - quiet > 15000) throw new Exception("el codificador de sonido de este teléfono no terminó");
                 if (!inDone) {
                     int ib = enc.dequeueInputBuffer(10000);
                     if (ib >= 0) {
@@ -334,6 +356,7 @@ final class Export {
                         if (pos >= total || in == null) {
                             enc.queueInputBuffer(ib, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM);
                             inDone = true;
+                            quiet = System.currentTimeMillis();
                         } else {
                             int n = (int) Math.min(Math.min(2048, total - pos), in.capacity() / 4);
                             Sounds.mix(plan, pos, buf, n);
@@ -358,6 +381,7 @@ final class Export {
                         out.add(s);
                     }
                     enc.releaseOutputBuffer(ob, false);
+                    quiet = System.currentTimeMillis();
                     if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
                 }
                 if (cancel) break;

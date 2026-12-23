@@ -398,3 +398,20 @@ el código no usa `R`).
 - `MDoc.noPivot(k)`: clave sin transformar con px = py = 0 = "sin punto elegido" (se usa el centro del dibujo,
   `cx/cy`). Al interpolar, un clave así toma el punto del otro clave (antes el centro de giro viajaba desde 0,0).
 
+## Exportar MP4: siempre dice qué hace y avisa si se traba
+- `Export.Listener.step(what, n, total)` (método por defecto): pasos lentos que no son fotogramas — copia de la
+  escena abierta, leer sonidos (`Movie.plan`), codificar el sonido (con %), iniciar el codificador y OpenGL, abrir
+  cada escena, cargar sus imágenes (con %), terminar el video, guardarlo. El codificador de sonido ya no espera para
+  siempre: si no entrega nada en 15 s después del final, error.
+- Diálogo (`exportVideo`): texto del paso, reloj, y un vigilante cada 1 s: si el paso no cambia en 25 s (60 s para
+  leer/codificar sonido) aparece en rojo qué paso se trabó y qué puede ser (extendido desconectado, codificador no
+  compatible, memoria). Botón "Copiar detalle": versión, teléfono, Android, paso, tiempos, escenas que faltan y la
+  pila del hilo `dm-exportar` (dice exactamente dónde está trabado).
+
+## Paneles a voluntad (un solo teléfono)
+- Botón ⤢ en el encabezado de `buildHalf` → menú: 0 Todo a la vista; 1 Solo herramientas (se ocultan línea de
+  tiempo/propiedades, reproducción y controles; la mesa crece); 2 Mesa completa (sin nada arriba; botón flotante
+  "⤡ Paneles" en la esquina de la mesa). `setPanels`, se recuerda en prefs `panelLvl`. En nivel 1, tocar una
+  pestaña vuelve a 0 con esa pestaña.
+- La botonera de la mesa (`addStageBar`) se pliega con la pestañita ▸/◂ (prefs `barMin`), en los dos modos.
+
