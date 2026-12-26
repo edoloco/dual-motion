@@ -413,5 +413,7 @@ el código no usa `R`).
   tiempo/propiedades, reproducción y controles; la mesa crece); 2 Mesa completa (sin nada arriba; botón flotante
   "⤡ Paneles" en la esquina de la mesa). `setPanels`, se recuerda en prefs `panelLvl`. En nivel 1, tocar una
   pestaña vuelve a 0 con esa pestaña.
-- La botonera de la mesa (`addStageBar`) se pliega con la pestañita ▸/◂ (prefs `barMin`), en los dos modos.
+- La botonera de la mesa (`addStageBar`) se pliega con la pestañita ▸/◂ AL COSTADO (prefs `barMin`), en los dos
+  modos; plegada deja ↶ ↷ a la vista. Va dentro de un ScrollView: si la mesa es baja se desliza en vez de cortarse
+  (con la pestaña encima quedaba más alta y en el extendido acostado se cortaban justo ↶ ↷).
 

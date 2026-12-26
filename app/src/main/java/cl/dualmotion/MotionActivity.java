@@ -420,25 +420,41 @@ public final class MotionActivity extends Activity
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
         clp.leftMargin = dp(4);
         row.addView(col, clp);
-        // se pliega a una pestañita (más mesa para dibujar); la pestaña la vuelve a abrir
+        // se pliega a una pestañita AL COSTADO (encima la haría más alta y en pantallas bajas se cortaban ↶ ↷);
+        // plegada deja a la vista solo deshacer y rehacer. Si no cabe de alto, se desliza en vez de cortarse.
+        final android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setFillViewport(false);
+        sv.addView(row);
+        final LinearLayout mini = new LinearLayout(this); // lo que queda plegada: ↶ ↷
+        mini.setOrientation(LinearLayout.VERTICAL);
+        mini.setPadding(dp(4), dp(4), dp(4), dp(4));
+        Ui.panel(mini, Ui.glass(this));
+        String[][] miniItems = {{"↶", "Deshacer"}, {"↷", "Rehacer"}};
+        Runnable[] miniActs = {() -> request(op("undo")), () -> request(op("redo"))};
+        mini.addView(stageColumn(miniItems, miniActs, s));
         final LinearLayout wrap = new LinearLayout(this);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setGravity(Gravity.END);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setGravity(Gravity.CENTER_VERTICAL);
         final TextView fold = Ui.label(this, "", 15, Ui.INK);
         fold.setGravity(Gravity.CENTER);
         Ui.panel(fold, Ui.glass(this));
-        wrap.addView(fold, lpMargins(dp(40), dp(30), 0, 0, 0, dp(4)));
-        wrap.addView(row);
+        wrap.addView(fold, lpMargins(dp(26), dp(48), 0, 0, dp(4), 0));
+        wrap.addView(mini, new LinearLayout.LayoutParams(-2, -2));
+        wrap.addView(sv, new LinearLayout.LayoutParams(-2, -2));
         final Runnable look = () -> {
             boolean min = prefs.getBoolean("barMin", false);
-            row.setVisibility(min ? View.GONE : View.VISIBLE);
+            sv.setVisibility(min ? View.GONE : View.VISIBLE);
+            mini.setVisibility(min ? View.VISIBLE : View.GONE);
             fold.setText(min ? "◂" : "▸");
-            fold.setContentDescription(min ? "Mostrar los botones de la mesa" : "Ocultar los botones de la mesa");
+            fold.setContentDescription(min ? "Mostrar todos los botones de la mesa" : "Plegar los botones de la mesa");
         };
         fold.setOnClickListener(v -> { prefs.edit().putBoolean("barMin", !prefs.getBoolean("barMin", false)).apply(); look.run(); });
         look.run();
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.END | Gravity.CENTER_VERTICAL);
         lp.rightMargin = dp(8);
+        lp.topMargin = dp(4);
+        lp.bottomMargin = dp(4);
         box.addView(wrap, lp);
     }
 
