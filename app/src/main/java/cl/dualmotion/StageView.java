@@ -399,9 +399,11 @@ public final class StageView extends View {
             c.save();
             c.concat(base(mtx2));
         }
-        if (st.onion && !playing) Render.onion(c, T, f, 2, hair);
-
-        for (int i = T.size() - 1; i >= 0; i--) drawLayer(c, T, i, st, f, playing, hair);
+        boolean onion = st.onion && !playing;
+        for (int i = T.size() - 1; i >= 0; i--) {
+            if (onion) Render.onionLayer(c, T.get(i), f, 2, hair); // cada capa, su cebolla justo debajo
+            drawLayer(c, T, i, st, f, playing, hair);
+        }
 
         if (!playing) drawOverlayPart(c, d, st, hair);
         if (inSym) {
@@ -500,8 +502,12 @@ public final class StageView extends View {
         for (int k = 1; k <= 3; k++)
             c.drawRect(k * 2 * hair, k * 3 * hair, d.w + k * 2 * hair, d.h + k * 3 * hair, shadowP);
         c.drawRect(0, 0, d.w, d.h, stageP);
-        if (st.onion) Render.onion(c, T, f, 2, hair);
-        for (int i = T.size() - 1; i > cur; i--) drawLayer(c, T, i, st, f, false, hair);
+        for (int i = T.size() - 1; i > cur; i--) {
+            if (st.onion) Render.onionLayer(c, T.get(i), f, 2, hair);
+            drawLayer(c, T, i, st, f, false, hair);
+        }
+        // la cebolla de la capa actual va encima de las de abajo (y debajo de la capa misma)
+        if (st.onion && cur >= 0 && cur < T.size()) Render.onionLayer(c, T.get(cur), f, 2, hair);
         // la capa actual, tal como está guardada (sin nada moviéndose)
         curBmp.eraseColor(0);
         c = new Canvas(curBmp);
@@ -517,7 +523,10 @@ public final class StageView extends View {
         c = new Canvas(frontBmp);
         c.translate(tx, ty);
         c.scale(s, s);
-        for (int i = Math.min(cur, T.size()) - 1; i >= 0; i--) drawLayer(c, T, i, st, f, false, hair);
+        for (int i = Math.min(cur, T.size()) - 1; i >= 0; i--) {
+            if (st.onion) Render.onionLayer(c, T.get(i), f, 2, hair);
+            drawLayer(c, T, i, st, f, false, hair);
+        }
         cacheKey = key;
         invalidate();
     }

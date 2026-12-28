@@ -502,9 +502,16 @@ public final class Render {
      * transparentes (rojo antes, verde después). Sin interpolación, un tramo se dibuja una sola vez.
      */
     public static void onion(Canvas c, java.util.List<MDoc.Layer> T, int f, int range, float hair) {
-        for (int i = T.size() - 1; i >= 0; i--) {
-            MDoc.Layer L = T.get(i);
-            if (L.audio || !L.vis) continue;
+        for (int i = T.size() - 1; i >= 0; i--) onionLayer(c, T.get(i), f, range, hair);
+    }
+
+    /**
+     * Papel cebolla de una capa. Se dibuja justo antes que la capa (encima de las de abajo): si se dibujara todo
+     * debajo de todas las capas, un fondo pintado lo tapaba y solo se veía en la capa de más abajo.
+     */
+    public static void onionLayer(Canvas c, MDoc.Layer L, int f, int range, float hair) {
+        {
+            if (L.audio || !L.vis) return;
             MDoc.Pose cur = MDoc.pose(L, f);
             HashSet<Integer> done = new HashSet<>();
             if (cur != null && !cur.tweening) done.add(cur.keyFrame);

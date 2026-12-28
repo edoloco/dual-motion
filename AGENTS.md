@@ -417,3 +417,7 @@ el código no usa `R`).
   modos; plegada deja ↶ ↷ a la vista. Va dentro de un ScrollView: si la mesa es baja se desliza en vez de cortarse
   (con la pestaña encima quedaba más alta y en el extendido acostado se cortaban justo ↶ ↷).
 
+
+## Papel cebolla
+- `Render.onionLayer`: la cebolla de cada capa se dibuja justo antes que la capa (encima de las de abajo), en
+  `draw` y en los tres trozos del caché. Antes iba toda debajo de todas las capas y un fondo pintado la tapaba.
