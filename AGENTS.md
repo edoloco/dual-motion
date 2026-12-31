@@ -541,3 +541,29 @@ el código no usa `R`).
   ☰ › "Enviar un proyecto al PC…". Si gana la versión del PC, se reescribe el archivo del teléfono (no se abre).
 - `MDoc.load` sube `version`: si no, la mesa seguía mostrando la imagen guardada (vieja) de las capas al
   recibir moFull (se veía en blanco al conectar).
+
+## Nintendo Switch (homebrew nativo, `switch/`)
+- App nativa en C++17 con devkitPro + libnx → `DualMotion.nro` (job `switch` del workflow, imagen
+  `devkitpro/devkita64`; se sube al mismo release). Se pone en `/switch/` de la microSD y se abre desde hbmenu.
+- No es Java: es un port. Mantener el MISMO formato .dmo y las mismas reglas que MDoc.java:
+  - `source/core/json.*`: JSON propio (claves en orden, números como Java, colores ARGB como int con signo).
+  - `source/core/doc.*`: Shape/Key/Layer/Symbol/Doc, `pose()` (interpolación con ease y spin, igual que
+    MDoc.pose/lerpShape), órdenes key (F6/F7), frame (F5), delFrame, addShape, removeShapes, add/delLayer, editAt.
+  - `source/core/dmo.*`: zip con miniz. Solo se reescribe documento.json; pelicula.json, escenas/, imagenes/ y
+    sonidos/ se copian tal cual (`Project.parts`). Guardar es todo o nada (`.guardando` y renombrar).
+  - `source/core/render.*`: dibujo con PlutoVG (vectorial con suavizado): poses, formas, símbolos con su línea de
+    tiempo, imágenes, texto (letra del sistema), papel cebolla. Efectos (resplandor/sombra) todavía no.
+  - `source/core/tools.*`: lápiz (`smooth` = Render.smooth), pincel (`brushShape`: forma cerrada rellena, sin línea,
+    como el pincel del teléfono) y `hitShape` (borrador de formas enteras).
+- `source/app.*`: toda la interfaz (1280×720) sin depender de la consola: barra de arriba, línea de tiempo, herramientas
+  (Lápiz, Pincel, Borrar, Mano, colores, grosor), botones de clave/fotograma/capa/deshacer/cebolla, menú (guardar,
+  abrir, nuevo, recuperar, acerca de, salir), autoguardado (`/switch/DualMotion/autoguardado.dmo` + estado.txt) y
+  Recuperados (antes de abrir otro o nuevo). Joy-Con: A reproducir, B deshacer, Y rehacer, X clave, L/R fotograma,
+  arriba/abajo capa, ZL/ZR herramienta, − cebolla, + menú, sticks mover/acercar; dos dedos: acercar y mover.
+- `source/main.cpp`: solo la consola (framebuffer RGBA, táctil, Joy-Con, letra compartida `pl`, teclado `swkbd` solo
+  como juego —desde el álbum se usa un nombre con fecha—, microSD).
+- Probar en Linux sin consola: `switch/test/build.sh` → `/tmp/swb/core_test in.dmo out.png out.dmo [f] [letra.ttf]`
+  (abre, dibuja y guarda) y `/tmp/swb/app_test` (maneja la interfaz con toques simulados y guarda capturas en /tmp/swapp).
+- Bibliotecas en `switch/lib/` (MIT): PlutoVG 1.3.3 y miniz (con `miniz_export.h` propio).
+- Etapas siguientes: selección/mover, transformación libre, interpolación desde la Switch, símbolos (crear/editar),
+  texto, sonido, exportar video, rueda de color.

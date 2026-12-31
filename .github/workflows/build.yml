@@ -55,6 +55,7 @@ jobs:
             Versión ${{ env.VERSION_NAME }}. Incluye: ${{ env.NOTA }}
             DualMotion.apk: la misma app para los dos teléfonos (al abrirla se elige Principal, Extendido o Un solo teléfono).
             DualMotion-Windows.zip: DUAL Motion para Windows 10 y 11 (portátil: descomprimir y abrir "DUAL Motion.exe").
+            DualMotion.nro: DUAL Motion para Nintendo Switch con homebrew (copiar a /switch/ de la microSD y abrir desde el menú homebrew).
 
   # El mismo programa para Windows 10/11: la pantalla de la app compilada en el PC, con Java y ffmpeg adentro.
   windows:
@@ -104,3 +105,22 @@ jobs:
         with:
           tag_name: v${{ env.VERSION_NAME }}
           files: DualMotion-Windows.zip
+
+  # Nintendo Switch (homebrew): app nativa en C++ (switch/), con devkitPro + libnx. Abre y guarda los mismos .dmo.
+  switch:
+    needs: build
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    env:
+      VERSION_NAME: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compilar para Nintendo Switch
+        run: make -C switch APP_VERSION="$VERSION_NAME" -j"$(nproc)"
+
+      - name: Publicar
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_NAME }}
+          files: switch/DualMotion.nro
