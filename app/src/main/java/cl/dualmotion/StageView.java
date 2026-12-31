@@ -211,6 +211,24 @@ public final class StageView extends View {
         invalidate();
     }
 
+    /** Mueve lo seleccionado (flechas del teclado). */
+    public void nudge(float dx, float dy) {
+        validateSel();
+        if (sel.isEmpty() || !editable()) return;
+        MDoc.Key k = curKey();
+        if (k == null) return;
+        ArrayList<MDoc.Shape> ss = new ArrayList<>();
+        ArrayList<Integer> idx = new ArrayList<>();
+        for (int i : sel) {
+            if (i >= k.shapes.size()) continue;
+            MDoc.Shape sh = k.shapes.get(i).copy();
+            sh.translate(dx, dy);
+            idx.add(i); ss.add(sh);
+        }
+        submitSet(idx, ss);
+        invalidate();
+    }
+
     public void deleteSelection() {
         validateSel();
         if (sel.isEmpty()) { Ui.toast(getContext(), "No hay nada seleccionado"); return; }

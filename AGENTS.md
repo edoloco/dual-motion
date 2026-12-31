@@ -477,3 +477,5 @@ el código no usa `R`).
   efectos, no objetos) que el trazo toca o encima (`grow` = 1 px) se unen con él en una sola forma. Va en un solo
   paso con la op `fillArea` (`rm` = las formas que se quitan, `at` ya contado sin ellas) → un solo ↶.
 - La forma unida queda arriba (como el trazo nuevo). Otros colores no se tocan ni se cortan.
+- Flechas del teclado con algo seleccionado (`selN > 0`): `cmd("nudge:dx:dy")` → `StageView.nudge` (op `set`).
+  1 punto por toque, 10 con Mayús; mantenerla repite. En dos teléfonos viaja como `moCmd` al extendido.

@@ -324,6 +324,15 @@ public final class MotionActivity extends Activity
             }
             return true;
         }
+        // flechas con algo seleccionado: lo mueven 1 punto (con Mayús, 10). Al mantenerla se repite.
+        if (!typing && role != null && !isMesa() && selN > 0 && e.getAction() == android.view.KeyEvent.ACTION_DOWN
+                && k >= android.view.KeyEvent.KEYCODE_DPAD_UP && k <= android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
+            int d = e.isShiftPressed() ? 10 : 1;
+            int dx = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT ? -d : k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ? d : 0;
+            int dy = k == android.view.KeyEvent.KEYCODE_DPAD_UP ? -d : k == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? d : 0;
+            cmd("nudge:" + dx + ":" + dy);
+            return true;
+        }
         if (!typing && role != null && !isMesa() && e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
             switch (k) {
                 case android.view.KeyEvent.KEYCODE_ENTER:
@@ -1807,6 +1816,11 @@ public final class MotionActivity extends Activity
         if (c.startsWith("pick:")) { if (!isEdit() && !isMesa()) pickHere(c.substring(5)); return; }
         if ("library".equals(c)) { if (!isEdit() && !isMesa()) openLibrary(); return; }
         if ("rec".equals(c)) { if (!isEdit() && !isMesa()) recordVoice(); return; }
+        if (c.startsWith("nudge:") && stage != null) {
+            String[] p = c.split(":");
+            try { stage.nudge(Float.parseFloat(p[1]), Float.parseFloat(p[2])); } catch (Exception ignored) { }
+            return;
+        }
         if (stage != null) {
             switch (c) {
                 case "delSel": stage.deleteSelection(); break;
