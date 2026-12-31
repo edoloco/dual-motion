@@ -1018,7 +1018,7 @@ public final class StageView extends View {
                     Brush.Paint1 r = bk == null ? null : Brush.paint(bk, pts, brushWidth(), col, st.brushMode, pxPerUnit());
                     if (r != null && r.shape != null) {
                         JSONObject o = op("fillArea");
-                        try { o.put("s", r.shape.toJson()); o.put("at", r.at); o.put("rm", new JSONArray()); } catch (JSONException ignored) { }
+                        try { o.put("s", r.shape.toJson()); o.put("at", r.at); o.put("rm", new JSONArray(r.rm)); } catch (JSONException ignored) { }
                         host.submit(o);
                         validateSel();
                     } else if (r != null && r.error != null) Ui.toast(getContext(), r.error);

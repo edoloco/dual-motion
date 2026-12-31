@@ -471,3 +471,9 @@ el código no usa `R`).
   Con la vista previa abierta, el espacio sigue pausando. Enter reproduce.
 - Tocar un fotograma clave en la línea de tiempo → `Host.keyTapped` → herramienta Selección (si no hay una de
   selección) + `cmd("selAll")` → `StageView.selectAll()`. Supr / Retroceso borra la selección.
+
+## Pincel: dibujo combinado (los rellenos que se tocan quedan unidos)
+- `Brush.paint` (todos los modos menos "Pintar dentro"): los rellenos simples del MISMO color (sin línea, sin
+  efectos, no objetos) que el trazo toca o encima (`grow` = 1 px) se unen con él en una sola forma. Va en un solo
+  paso con la op `fillArea` (`rm` = las formas que se quitan, `at` ya contado sin ellas) → un solo ↶.
+- La forma unida queda arriba (como el trazo nuevo). Otros colores no se tocan ni se cortan.

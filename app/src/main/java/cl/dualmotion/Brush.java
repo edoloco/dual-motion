@@ -154,6 +154,8 @@ final class Brush {
     static final class Paint1 {
         MDoc.Shape shape;
         int at;
+        /** Rellenos del mismo color que el trazo tocó: se quitan porque quedan unidos en la forma nueva. */
+        final ArrayList<Integer> rm = new ArrayList<>();
         String error;
     }
 
@@ -180,8 +182,33 @@ final class Brush {
             boolean[] f = fillMask(g, k.shapes.get(inside));
             for (int i = 0; i < m.length; i++) m[i] = m[i] && f[i];
         }
+        // dibujo combinado (como en Flash): los rellenos del mismo color que el trazo toca quedan como UNA forma
+        if (mode != INSIDE) {
+            ArrayList<Integer> cand = new ArrayList<>();
+            RectF reach = new RectF(area);
+            reach.inset(-2, -2);
+            for (int i = 0; i < k.shapes.size(); i++) if (mergeable(k.shapes.get(i), color) && RectF.intersects(Render.bounds(k.shapes.get(i)), reach)) cand.add(i);
+            if (!cand.isEmpty()) {
+                RectF all = new RectF(area);
+                for (int i : cand) all.union(Render.bounds(k.shapes.get(i)));
+                all.inset(-3, -3);
+                Grid g2 = new Grid(all, Math.max(2, pxPerUnit * 2f));
+                boolean[] m2 = strokeMask(g2, path, width);
+                boolean[] near = grow(m2, g2.W, g2.H); // "tocarse" = encimarse o quedar pegados
+                for (int i : cand) {
+                    boolean[] f = fillMask(g2, k.shapes.get(i));
+                    boolean touch = false;
+                    for (int j = 0; j < f.length && !touch; j++) if (f[j] && near[j]) touch = true;
+                    if (!touch) continue;
+                    for (int j = 0; j < f.length; j++) if (f[j]) m2[j] = true;
+                    r.rm.add(i);
+                }
+                if (!r.rm.isEmpty()) { m = m2; g = g2; }
+            }
+        }
         r.shape = vectorize(m, g, color);
-        if (r.shape == null) { r.error = mode == INSIDE ? "El trazo quedó fuera del relleno" : null; return r; }
+        if (r.shape == null) { r.rm.clear(); r.error = mode == INSIDE ? "El trazo quedó fuera del relleno" : null; return r; }
+        int gone = r.rm.size();
         switch (mode) {
             case BEHIND: r.at = 0; break;
             case INSIDE: r.at = inside + 1; break;
@@ -191,11 +218,34 @@ final class Brush {
                     MDoc.Shape s = k.shapes.get(i);
                     if (!s.isObj() && s.stroke != 0 && s.width > 0 && RectF.intersects(Render.bounds(s), area)) { r.at = i; break; }
                 }
+                int below = 0;
+                for (int i : r.rm) if (i < r.at) below++;
+                r.at -= below; // los índices ya sin las formas que se unieron
                 break;
             }
-            default: r.at = k.shapes.size();
+            default: r.at = k.shapes.size() - gone;
         }
         return r;
+    }
+
+    /** Un relleno simple (sin línea, sin efectos, no objeto) del color dado: se puede unir con el trazo. */
+    private static boolean mergeable(MDoc.Shape s, int color) {
+        return !s.isObj() && s.closed && s.fill == color && (s.stroke == 0 || s.width <= 0) && !s.hasFx() && s.count() > 2;
+    }
+
+    /** La máscara agrandada un píxel (para saber si algo queda pegado al trazo). */
+    private static boolean[] grow(boolean[] m, int W, int H) {
+        boolean[] o = new boolean[m.length];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                if (!m[y * W + x]) continue;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int X = x + dx, Y = y + dy;
+                        if (X >= 0 && Y >= 0 && X < W && Y < H) o[Y * W + X] = true;
+                    }
+            }
+        return o;
     }
 
     // ---------------------------------------------------------------- borrador
