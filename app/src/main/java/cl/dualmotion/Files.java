@@ -79,7 +79,16 @@ final class Files {
         catch (Exception e) { Ui.toast(a, "Este teléfono no tiene selector de archivos"); }
     }
 
-    static final int REQ_AUDIO = 43, REQ_IMAGE = 44;
+    static final int REQ_AUDIO = 43, REQ_IMAGE = 44, REQ_PROJECT = 45;
+
+    /** Mesa del PC: elegir un .dmo de la memoria del teléfono para mandarlo al PC. */
+    static void pickProject(MotionActivity a) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { a.startActivityForResult(i, REQ_PROJECT); }
+        catch (Exception e) { Ui.toast(a, "Este teléfono no tiene selector de archivos"); }
+    }
 
     /** Elegir una imagen (PNG, JPG, WebP…). */
     static void pickImage(MotionActivity a) {
@@ -106,6 +115,15 @@ final class Files {
         }
         if (req == REQ_AUDIO) {
             if (res == Activity.RESULT_OK && data != null && data.getData() != null) a.importSound(data.getData());
+            return;
+        }
+        if (req == REQ_PROJECT) {
+            if (res != Activity.RESULT_OK || data == null || data.getData() == null) return;
+            try { // para poder sincronizarlo después
+                a.getContentResolver().takePersistableUriPermission(data.getData(),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Exception ignored) { }
+            a.sendPickedToPc(data.getData());
             return;
         }
         if (req != REQ_SAVE && req != REQ_OPEN) return;
@@ -382,6 +400,82 @@ final class Files {
         MDoc doc;
         JSONObject movie;
         java.io.File dir;
+    }
+
+    // ---------------------------------------------------------------- trabajo recuperable
+    /** Donde quedan las copias de lo que estaba abierto antes de reemplazarlo (abrir otro, nuevo, del teléfono). */
+    static java.io.File recoverDir(Context c) { return new java.io.File(c.getFilesDir(), "Recuperados"); }
+
+    private static final int KEEP = 40;
+
+    /**
+     * Antes de reemplazar lo abierto: una copia completa en Recuperados (si hay algo hecho). Se escribe YA, en
+     * este hilo: lo que viene después borra las escenas de la película actual.
+     */
+    static void backupNow(MotionActivity a, String why) {
+        try {
+            if (!a.hasContent()) return;
+            java.io.File dir = recoverDir(a);
+            //noinspection ResultOfMethodCallIgnored
+            dir.mkdirs();
+            String base = a.prefs().getString("docName", null);
+            base = base == null ? "Sin guardar" : base.replaceAll("(?i)\\.dmo$", "");
+            base = base.replaceAll("[\\\\/:*?\"<>|]", "-");
+            String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(new java.util.Date());
+            java.io.File f = new java.io.File(dir, stamp + " - " + base + ".dmo");
+            java.io.File tmp = new java.io.File(dir, stamp + ".guardando");
+            synchronized (Files.class) {
+                zipTo(new java.io.FileOutputStream(tmp), DocIO.capture(a.doc(), null), parts(a), a.movieForSave());
+                if (!replace(tmp, f)) throw new java.io.IOException("sin renombrar");
+            }
+            // las más viejas se van (quedan las últimas KEEP)
+            java.io.File[] all = dir.listFiles((d, n) -> n.endsWith(".dmo"));
+            if (all != null && all.length > KEEP) {
+                java.util.Arrays.sort(all, (x, y) -> Long.compare(x.lastModified(), y.lastModified()));
+                for (int i = 0; i < all.length - KEEP; i++) //noinspection ResultOfMethodCallIgnored
+                    all[i].delete();
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** ☰ › Recuperar trabajo: las copias guardadas, de la más nueva a la más vieja; tocar una la abre. */
+    static void recoverDialog(MotionActivity a) {
+        java.io.File[] all = recoverDir(a).listFiles((d, n) -> n.endsWith(".dmo"));
+        if (all == null || all.length == 0) {
+            new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("Recuperar trabajo")
+                    .setMessage("No hay copias todavía. Cada vez que abres otro archivo, empiezas uno nuevo o llega un "
+                            + "proyecto del teléfono, lo que tenías abierto queda aquí, aunque no lo hayas guardado.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
+        java.util.Arrays.sort(all, (x, y) -> Long.compare(y.lastModified(), x.lastModified()));
+        final java.io.File[] fs = all;
+        String[] names = new String[fs.length];
+        final String[] bases = new String[fs.length];
+        for (int i = 0; i < fs.length; i++) {
+            String n = fs[i].getName().replaceAll("\\.dmo$", "");
+            // "2026-12-31 13.05.10 - nombre" → "31-12 13:05  ·  nombre"
+            int cut = n.indexOf(" - ");
+            bases[i] = cut > 0 ? n.substring(cut + 3) : n;
+            names[i] = n.length() >= 19 && n.charAt(4) == '-'
+                    ? n.substring(8, 10) + "-" + n.substring(5, 7) + " " + n.substring(11, 13) + ":" + n.substring(14, 16) + "  ·  " + bases[i]
+                    : n;
+        }
+        new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("Recuperar trabajo (lo que estaba abierto)")
+                .setItems(names, (d, w) -> {
+                    final java.io.File f = fs[w];
+                    Ui.toast(a, "Abriendo la copia…");
+                    // se abre como algo nuevo, sin archivo: así no pisa nada; después se guarda con ☰ › Guardar como
+                    openUri(a, Uri.fromFile(f), ok -> {
+                        if (!ok) { openFailed(a, Uri.fromFile(f)); return; }
+                        a.prefs().edit().remove("docUri").putString("docName", bases[w] + " (recuperado).dmo").apply();
+                        a.markDirtyAfterRecover();
+                        Ui.toast(a, "Recuperado. Guárdalo con ☰ › Guardar como…");
+                    });
+                })
+                .setNegativeButton("Cerrar", null).show();
     }
 
     /** Por qué falló la última lectura (para mostrarlo y poder copiarlo). */

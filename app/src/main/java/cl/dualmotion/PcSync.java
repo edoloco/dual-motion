@@ -53,9 +53,28 @@ final class PcSync {
         boolean phoneChanged, busy, done;
         File incoming;
 
-        Phone(MotionActivity a) { this.a = a; }
+        /** Un archivo elegido en la memoria del teléfono (null = el proyecto abierto). */
+        final Uri picked;
+        /** Va por la conexión de la mesa del PC (LinkService), no por una propia. */
+        final boolean viaLink;
+
+        Phone(MotionActivity a) { this(a, null); }
+
+        Phone(MotionActivity a, Uri picked) {
+            this.a = a;
+            this.picked = picked;
+            this.viaLink = picked != null && a.isMesaRole();
+        }
 
         void start() {
+            if (picked != null) { // un .dmo de la memoria del teléfono
+                uri = picked;
+                name = baseName(Files.displayName(a, picked));
+                JSONObject link = links(a.prefs()).optJSONObject(picked.toString());
+                if (link != null) { pid = link.optString("pid"); mode = "sync"; prepare(); }
+                else chooseMode();
+                return;
+            }
             String du = a.prefs().getString("docUri", null);
             JSONObject link = du == null ? null : links(a.prefs()).optJSONObject(du);
             name = baseName(a.prefs().getString("docName", "Animación"));
@@ -80,7 +99,7 @@ final class PcSync {
             copy.setId(1); sync.setId(2);
             g.addView(copy); g.addView(sync);
             g.check(2);
-            col.addView(Ui.label(a, "Abre DUAL Motion en el PC (mismo WiFi). ¿Cómo mandas «" + name + "»?", 14, Ui.INK));
+            col.addView(Ui.label(a, (viaLink ? "" : "Abre DUAL Motion en el PC (mismo WiFi). ") + "¿Cómo mandas «" + name + "»?", 14, Ui.INK));
             col.addView(g);
             final TextView nl = Ui.label(a, "\nNombre de la copia en el PC:", 13, 0xFF555555);
             final EditText ne = new EditText(a);
@@ -109,6 +128,12 @@ final class PcSync {
 
         /** El archivo del teléfono al día (se guarda si hace falta) y su huella; después, a buscar el PC. */
         private void prepare() {
+            if (picked != null) { // ya es un archivo: no hay nada que guardar antes
+                uri = picked;
+                showBox("Leyendo el proyecto…");
+                afterWrite(true);
+                return;
+            }
             String du = a.prefs().getString("docUri", null);
             boolean sync = "sync".equals(mode);
             if (du == null) {
@@ -138,6 +163,13 @@ final class PcSync {
         }
 
         private void connect() {
+            if (viaLink) { // la mesa ya está conectada con el PC
+                if (!LinkService.isConnected()) { fail("Sin conexión con el PC"); return; }
+                busy = true;
+                setMsg("Mandando al PC…");
+                send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "mesa", true));
+                return;
+            }
             setMsg("Buscando DUAL Motion en el PC…\n(el PC y el teléfono en el mismo WiFi)");
             net = new Net(a, this);
             net.startClient(a.prefs().getString("pcIp", null));
@@ -224,7 +256,9 @@ final class PcSync {
             final File src = localCopy();
             if (src == null) { fail("No se pudo leer el proyecto"); return; }
             new Thread(() -> {
-                boolean ok = sendFile(src, pid, net::send, net::queued, (i, n) ->
+                Sender out = viaLink ? LinkService::send : m -> { Net nn = net; if (nn != null) nn.send(m); };
+                Queue q = viaLink ? LinkService::queued : () -> { Net nn = net; return nn == null ? 0 : nn.queued(); };
+                boolean ok = sendFile(src, pid, out, q, (i, n) ->
                         main.post(() -> setMsg("Mandando «" + name + "» al PC… " + (100 * (i + 1) / n) + " %")));
                 if (!ok) main.post(() -> fail("No se pudo mandar el archivo"));
                 else main.post(() -> setMsg("El PC lo está abriendo…"));
@@ -249,6 +283,17 @@ final class PcSync {
                 boolean ok = Files.copyToUri(a, incoming, uri);
                 main.post(() -> {
                     if (!ok) { fail("No se pudo escribir el archivo del teléfono"); return; }
+                    if (picked != null) { // un archivo de la memoria: queda reemplazado (la mesa no tiene documento propio)
+                        new Thread(() -> {
+                            String h = Files.contentHash(a, uri);
+                            main.post(() -> {
+                                if (h != null) link(h);
+                                send(msg("moPrjOk", "pid", pid, "name", name, "ok", true));
+                                main.postDelayed(() -> close("Listo: el archivo del teléfono quedó con la versión del PC"), 400);
+                            });
+                        }).start();
+                        return;
+                    }
                     Files.openUri(a, uri, opened -> {
                         if (!opened) { fail("No se pudo abrir la versión del PC"); return; }
                         new Thread(() -> {
@@ -288,7 +333,7 @@ final class PcSync {
             } catch (JSONException ignored) { }
         }
 
-        private void send(JSONObject m) { if (net != null) net.send(m); }
+        private void send(JSONObject m) { if (viaLink) LinkService.send(m); else if (net != null) net.send(m); }
 
         private void showBox(String s) {
             msg = Ui.label(a, s, 14, Ui.INK);

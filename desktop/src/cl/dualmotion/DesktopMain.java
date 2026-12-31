@@ -66,7 +66,7 @@ public final class DesktopMain {
         MotionActivity.desk = !Boolean.getBoolean("dm.phone"); // dm.phone: solo para probar el lado del teléfono en el PC
 
         Intent i = new Intent();
-        i.putExtra("role", MotionActivity.SOLO);
+        i.putExtra("role", System.getProperty("dm.role", MotionActivity.SOLO)); // dm.role: solo para pruebas
         MotionActivity a = new MotionActivity();
         Dimension s = Toolkit.getDefaultToolkit().getScreenSize();
         a.deskLaunch("DUAL Motion", i, null, new Dimension((int) (s.width * 0.86), (int) (s.height * 0.86)));

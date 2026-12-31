@@ -402,6 +402,9 @@ public final class MotionActivity extends Activity
         if (scenesOpen()) { closeScenes(); return; }
         if (playing && !previewOpen() && !isEdit()) { stopHere(); return; }
         if (previewLayer != null && previewLayer.getVisibility() == View.VISIBLE) { closePreview(); return; }
+        // en el PC, Esc es el "atrás" del teléfono: cierra lo que esté abierto, pero nunca el programa
+        // (se cierra con la X o ☰ › Cerrar, que preguntan)
+        if (desk) { if (stage != null) { stage.clearSel(); stage.invalidate(); } return; }
         super.onBackPressed();
     }
 
@@ -1895,8 +1898,11 @@ public final class MotionActivity extends Activity
     }
 
     @Override public void onMessage(JSONObject m) {
+        if (isMesa() && "moPickPrj".equals(m.optString("t"))) { pickProjectForPc(); return; } // lo pide el PC
+        if (isMesa() && m.optString("t").startsWith("moPrj")) { if (mesaSync != null) mesaSync.onMessage(m); return; }
         if (desk && m.optString("t").startsWith("moPrj")) { // un teléfono manda o sincroniza un proyecto
-            if ("moPrjHi".equals(m.optString("t"))) syncPeer = true;
+            // la mesa del PC manda por su misma conexión: sigue siendo mesa
+            if ("moPrjHi".equals(m.optString("t")) && !m.optBoolean("mesa")) syncPeer = true;
             pcSync.onMessage(m);
             return;
         }
@@ -1911,6 +1917,8 @@ public final class MotionActivity extends Activity
                 clampState();
                 stateChanged(null);
                 docReady = true;
+                refreshAll(); // la mesa (o el principal) muestra el documento nuevo al tiro
+                if (stage != null) stage.invalidate();
                 if (!pendingReady.isEmpty()) {
                     final ArrayList<Runnable> run = new ArrayList<>(pendingReady);
                     pendingReady.clear();
@@ -2024,6 +2032,43 @@ public final class MotionActivity extends Activity
     private boolean syncPeer;
 
     boolean fileDirtyNow() { return fileDirty; }
+
+    /** Mesa del PC: el envío de un proyecto que está en curso (por la misma conexión con el PC). */
+    PcSync.Phone mesaSync;
+
+    boolean isMesaRole() { return isMesa(); }
+
+    /** Mesa del PC: elegir un .dmo de la memoria del teléfono y mandarlo al PC. */
+    void pickProjectForPc() {
+        if (!connected) { Ui.toast(this, "Sin conexión con el PC"); return; }
+        Files.pickProject(this);
+    }
+
+    /** Lo eligió en la memoria del teléfono: se manda por la conexión de la mesa. */
+    void sendPickedToPc(android.net.Uri u) {
+        mesaSync = new PcSync.Phone(this, u);
+        mesaSync.start();
+    }
+
+    /** PC: ☰ › Traer un proyecto del teléfono. */
+    private void askPhoneProject() {
+        if (connected && !syncPeer) {
+            send("moPickPrj");
+            Ui.toast(this, "Elige el proyecto en el teléfono (se abrió su lista de archivos)");
+            return;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("Traer un proyecto del teléfono")
+                .setMessage("Conecta el teléfono: abre DUAL Motion en él (mismo WiFi) y elige \"Mesa del PC\" "
+                        + "(o ☰ › Cambiar el papel › Mesa del PC). Después vuelve a esta opción: en el teléfono se abre su "
+                        + "lista de archivos para elegir el proyecto.\n\nTambién puedes mandarlo desde el teléfono: "
+                        + "☰ › Enviar al PC / sincronizar (lo que tiene abierto) o, como mesa, ☰ › Enviar un proyecto al PC.\n\n"
+                        + "IP de este PC: " + Net.localIp())
+                .setPositiveButton("OK", null).show();
+    }
+
+    /** Tras recuperar una copia: queda como trabajo sin guardar (con el aviso del punto). */
+    void markDirtyAfterRecover() { fileDirty = true; refreshDocLabel(); }
 
     /** Hay algo hecho (dibujos, sonidos o varias escenas): no se puede tirar sin guardar. */
     boolean hasContent() {
@@ -3464,9 +3509,10 @@ public final class MotionActivity extends Activity
         if (isMesa()) {
             new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                     .setTitle("Mesa del PC")
-                    .setItems(new String[]{"Conexión con el PC", "Cambiar el papel de este teléfono", "Cerrar DUAL Motion"}, (d, w) -> {
-                        if (w == 0) connectionDialog();
-                        else if (w == 1) { prefs.edit().remove("role").apply(); LinkService.detach(this); LinkService.stop(this); recreate(); }
+                    .setItems(new String[]{"Enviar un proyecto al PC…", "Conexión con el PC", "Cambiar el papel de este teléfono", "Cerrar DUAL Motion"}, (d, w) -> {
+                        if (w == 0) pickProjectForPc();
+                        else if (w == 1) connectionDialog();
+                        else if (w == 2) { prefs.edit().remove("role").apply(); LinkService.detach(this); LinkService.stop(this); recreate(); }
                         else askQuit();
                     }).show();
             return;
@@ -3478,10 +3524,12 @@ public final class MotionActivity extends Activity
                 "Sonido al mover la aguja: " + (prefs.getBoolean("scrub", true) ? "sí ✓" : "no"),
                 "Guardar solo en el archivo .dmo: " + (autoFile() ? "sí ✓" : "no"),
                 "Escenas de la película…", "Exportar este fotograma como imagen (PNG)…",
-                "Biblioteca (símbolos, imágenes y sonidos)…", "Grabar voz…", "Enviar al PC / sincronizar…"};
+                "Biblioteca (símbolos, imágenes y sonidos)…", "Grabar voz…", "Enviar al PC / sincronizar…",
+                "Recuperar trabajo sin guardar…", "Traer un proyecto del teléfono…"};
         // en el PC no hay papel de teléfono ni mesa aparte que traer o dar permisos: esas opciones no se muestran
         final java.util.List<Integer> shown = new java.util.ArrayList<>();
-        for (int i = 0; i < items.length; i++) if (!(desk && (i == 5 || i == 7 || i == 13 || i == 20)) && !(i == 20 && isEdit())) shown.add(i);
+        for (int i = 0; i < items.length; i++) if (!(desk && (i == 5 || i == 7 || i == 13 || i == 20)) && !(i == 20 && isEdit())
+                && !(i == 22 && !desk) && !(i == 21 && isEdit())) shown.add(i);
         String[] vis = new String[shown.size()];
         for (int i = 0; i < vis.length; i++) vis[i] = items[shown.get(i)];
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
@@ -3493,9 +3541,10 @@ public final class MotionActivity extends Activity
                         case 2: Files.open(this); break;
                         case 3:
                             new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                                    .setMessage("¿Empezar una película nueva? Las escenas de la actual se borran del teléfono "
-                                            + "(lo guardado en archivos .dmo no se toca).")
+                                    .setMessage("¿Empezar una película nueva? Lo que tienes abierto queda en "
+                                            + "☰ › Recuperar trabajo sin guardar (y lo guardado en archivos .dmo no se toca).")
                                     .setPositiveButton("Nuevo", (a, b) -> {
+                                        Files.backupNow(this, "nuevo"); // queda en ☰ › Recuperar trabajo
                                         prefs.edit().remove("docUri").remove("docName").apply();
                                         sceneReq(sa("newMovie"));
                                     })
@@ -3527,6 +3576,8 @@ public final class MotionActivity extends Activity
                         case 18: openLibrary(); break;
                         case 19: recordVoice(); break;
                         case 20: new PcSync.Phone(this).start(); break;
+                        case 21: Files.recoverDialog(this); break;
+                        case 22: askPhoneProject(); break;
                         case 15: {
                             boolean on = !autoFile();
                             prefs.edit().putBoolean("autoFile", on).apply();
@@ -5081,6 +5132,7 @@ public final class MotionActivity extends Activity
     // ---------------------------------------------------------------- abrir un .dmo con escenas
     /** Lo abierto desde un archivo: la película entera (sus escenas ya quedaron en una carpeta aparte). */
     void loadOpened(Files.Opened o) {
+        Files.backupNow(this, "abrir"); // lo que estaba abierto no se pierde (☰ › Recuperar trabajo)
         JSONObject idx = o.movie;
         if (idx == null) { // archivo de antes (una sola escena)
             try {

@@ -765,6 +765,7 @@ public final class MDoc {
     public void load(JSONObject o) {
         loadInto(o);
         undo.clear(); redo.clear();
+        version++; // si no, la mesa seguía mostrando su imagen guardada (vieja) de las capas
     }
 
     private void loadInto(JSONObject o) {

@@ -528,3 +528,16 @@ el código no usa `R`).
   `Files.awaitWrites(30000)` antes de salir.
 - Archivos comunes (Uri "file": el PC y los proyectos en carpetas de la app) se escriben en `nombre.dmo.guardando`
   y al final reemplazan al de verdad (`Files.replace`: NIO atómico → NIO → renameTo). Si se corta, queda el anterior.
+
+## Nada se pierde; Esc no cierra; traer un proyecto del teléfono desde el PC
+- PC: Esc ya no cierra el programa (`onBackPressed` con `desk`: cierra vista previa/escenas o quita la selección).
+- `Files.backupNow` (en `loadOpened` y en "Nuevo documento"): antes de reemplazar lo abierto, si tiene algo, una
+  copia completa en `files/Recuperados/` ("fecha - nombre.dmo", quedan 40). Se escribe en el mismo hilo (lo que
+  sigue borra las escenas). ☰ › "Recuperar trabajo sin guardar…" (`Files.recoverDialog`) las lista y abre la
+  elegida como trabajo sin guardar ("nombre (recuperado)").
+- PC: ☰ › "Traer un proyecto del teléfono…" manda `moPickPrj` a la mesa; la mesa abre su selector de archivos
+  (`Files.pickProject`, REQ_PROJECT) y `PcSync.Phone(a, uri)` lo manda por la MISMA conexión (`viaLink`,
+  moPrjHi con mesa:true: el PC no la toma como syncPeer y sigue siendo mesa). En la mesa también:
+  ☰ › "Enviar un proyecto al PC…". Si gana la versión del PC, se reescribe el archivo del teléfono (no se abre).
+- `MDoc.load` sube `version`: si no, la mesa seguía mostrando la imagen guardada (vieja) de las capas al
+  recibir moFull (se veía en blanco al conectar).
