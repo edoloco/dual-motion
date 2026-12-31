@@ -22,7 +22,7 @@ APP_AUTHOR  := edoloco
 APP_VERSION ?= 0.1
 
 ARCH     := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
-CFLAGS   := -g -Wall -O2 -ffunction-sections $(ARCH) $(DEFINES) -DPLUTOVG_BUILD_STATIC
+CFLAGS   := -g -Wall -O2 -ffunction-sections $(ARCH) $(DEFINES) -DPLUTOVG_BUILD_STATIC -DPLUTOVG_DISABLE_FONT_FACE_CACHE_LOAD
 CFLAGS   += $(INCLUDE) -D__SWITCH__
 CXXFLAGS := $(CFLAGS) -std=gnu++17 -fno-rtti -fno-exceptions
 ASFLAGS  := -g $(ARCH)
