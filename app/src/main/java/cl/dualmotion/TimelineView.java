@@ -36,6 +36,10 @@ public final class TimelineView extends View {
         void clipMenu(int layer, int index);
         /** Se arrastró un fotograma clave a otro fotograma. */
         void moveKey(int layer, int from, int to);
+        /** Se arrastró una capa (por su nombre) a otro lugar de la lista. */
+        void moveLayer(int from, int to);
+        /** Doble toque en el nombre de una capa: cambiarle el nombre. */
+        void renameLayer(int layer);
         /** Cambió el trozo de sonido elegido (para mostrar su volumen). */
         void clipSelected();
     }
@@ -114,6 +118,7 @@ public final class TimelineView extends View {
         c.restore();
 
         drawKeyDrag(c);
+        drawLayerDrag(c);
         // ---- regla de fotogramas y cabezal
         drawRuler(c, f0, f1, cur, w);
         p.setColor(0xFFBDBDBD);
@@ -346,6 +351,12 @@ public final class TimelineView extends View {
                         keyDragL = kl; keyDragFrom = kf; keyDragTo = kf;
                     }
                 }
+                // arrastrar el nombre de una capa (no sus íconos) la cambia de lugar
+                layerDragL = -1;
+                if (zone == 1 && x < nameW - 3 * iconW) {
+                    int ll = rowAt(y);
+                    if (ll >= 0 && ll < host.layers().size()) { layerDragL = ll; layerDragTo = ll; layerDragY = y; }
+                }
                 if (zone == 1 || zone == 2) postDelayed(longPress, 500);
                 return true;
             case MotionEvent.ACTION_MOVE:
@@ -354,6 +365,15 @@ public final class TimelineView extends View {
                     if (zone == 0) scrub(x);
                     else if (zone == 2 && dragI >= 0) clipMove(x);
                     else if (keyDragL >= 0) { keyDragTo = Math.max(0, frameAt(x)); invalidate(); }
+                    else if (layerDragL >= 0) {
+                        // cerca del borde de arriba o de abajo la lista se desplaza sola
+                        if (y < headerH + rowH / 2f) scrollY -= rowH / 4f;
+                        else if (y > getHeight() - rowH / 2f) scrollY += rowH / 4f;
+                        clampScroll();
+                        layerDragY = y;
+                        layerDragTo = Math.max(0, Math.min(host.layers().size() - 1, rowAt(Math.max(headerH, Math.min(getHeight() - 1, y)))));
+                        invalidate();
+                    }
                     else if (zone == 1 || zone == 2) {
                         if (zone == 2) scrollX -= x - lastX;
                         scrollY -= y - lastY;
@@ -373,6 +393,14 @@ public final class TimelineView extends View {
                     return true;
                 }
                 keyDragL = -1;
+                if (layerDragL >= 0 && moved && !longDone) {
+                    int from = layerDragL, to = layerDragTo;
+                    layerDragL = -1;
+                    if (to != from) host.moveLayer(from, to);
+                    invalidate();
+                    return true;
+                }
+                layerDragL = -1;
                 if (dragI >= 0 && moved && !longDone && dragClip != null) host.clipChange(dragL, dragI, dragClip);
                 else if (!moved && !longDone) tap(x, y);
                 dragClip = null;
@@ -382,6 +410,7 @@ public final class TimelineView extends View {
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(longPress);
                 keyDragL = -1;
+                layerDragL = -1;
                 dragClip = null;
                 dragI = -1;
                 invalidate();
@@ -410,7 +439,14 @@ public final class TimelineView extends View {
             if (x >= ex0) {
                 int col = (int) ((x - ex0) / iconW);
                 host.toggle(l, col == 0 ? "vis" : col == 1 ? "lock" : "out");
-            } else host.select(l, host.st().frame);
+            } else {
+                long now = android.os.SystemClock.uptimeMillis();
+                boolean dbl = l == lastNameTapL && now - lastNameTapT < 400;
+                lastNameTapL = dbl ? -1 : l;
+                lastNameTapT = now;
+                host.select(l, host.st().frame);
+                if (dbl) host.renameLayer(l);
+            }
             return;
         }
         int f = frameAt(x);
@@ -432,6 +468,37 @@ public final class TimelineView extends View {
         c.drawRect(x + dp, y + dp, x + cellW - dp, y + rowH - dp, p);
         p.setStyle(Paint.Style.FILL);
         c.drawCircle(x + cellW / 2f, y + rowH - 9 * dp, 3.6f * dp, p);
+        c.restore();
+    }
+
+    // ---------------------------------------------------------------- ordenar capas arrastrando
+    private int layerDragL = -1, layerDragTo;
+    private int lastNameTapL = -1;
+    private long lastNameTapT;
+    private float layerDragY;
+
+    /** Mientras se arrastra una capa: una línea naranja donde quedará y su nombre siguiendo el dedo. */
+    private void drawLayerDrag(Canvas c) {
+        if (layerDragL < 0 || !moved || longDone) return;
+        java.util.List<MDoc.Layer> T = host.layers();
+        if (layerDragL >= T.size()) return;
+        c.save();
+        c.clipRect(0, headerH, getWidth(), getHeight());
+        // dónde queda: arriba de la fila de destino si sube, abajo si baja
+        float ly = headerH + (layerDragTo > layerDragL ? layerDragTo + 1 : layerDragTo) * rowH - scrollY;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Ui.ORANGE);
+        c.drawRect(0, ly - 1.5f * dp, getWidth(), ly + 1.5f * dp, p);
+        c.drawCircle(4 * dp, ly, 4 * dp, p);
+        // la capa "en la mano"
+        float top = layerDragY - rowH / 2f;
+        p.setColor(0xE6F57C1F);
+        r.set(2 * dp, top, nameW - 2 * dp, top + rowH);
+        c.drawRoundRect(r, 6 * dp, 6 * dp, p);
+        tp.setColor(0xFFFFFFFF);
+        tp.setTextSize(13 * dp);
+        String nm = T.get(layerDragL).name;
+        c.drawText(nm == null ? "" : nm, 12 * dp, top + rowH / 2f + 4.5f * dp, tp);
         c.restore();
     }
 

@@ -88,7 +88,7 @@ public class AlertDialog extends Dialog {
                 it.setTextColor(0xFF263238);
                 it.setGravity(Gravity.CENTER_VERTICAL);
                 it.setPadding((int) dp(4), (int) dp(11), (int) dp(4), (int) dp(11));
-                it.setOnClickListener(v -> { if (itemsL != null) itemsL.onClick(this, k); dismiss(); });
+                it.setOnClickListener(v -> { dismiss(); if (itemsL != null) itemsL.onClick(this, k); });
                 body.addView(it, new LinearLayout.LayoutParams(-1, -2));
             }
         }
@@ -116,7 +116,7 @@ public class AlertDialog extends Dialog {
                 g.setCornerRadius(dp(6));
                 b.setBackground(g);
                 final DialogInterface.OnClickListener l = btnL[i];
-                b.setOnClickListener(v -> { if (l != null) l.onClick(this, which); dismiss(); });
+                b.setOnClickListener(v -> { dismiss(); if (l != null) l.onClick(this, which); });
                 buttons[i] = b;
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
                 if (i == 2) { blp.weight = 0; }

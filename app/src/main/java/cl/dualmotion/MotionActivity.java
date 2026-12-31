@@ -1030,6 +1030,88 @@ public final class MotionActivity extends Activity
         return t;
     }
 
+    // ---------------------------------------------------------------- grosores predeterminados
+    private TextView[] widthChips;
+
+    /** Los 4 grosores guardados (por defecto 2, 4, 8 y 15). */
+    private int[] widthPresets() {
+        int[] d = {2, 4, 8, 15};
+        String[] p = prefs.getString("widthPresets", "").split(",");
+        if (p.length == 4) for (int i = 0; i < 4; i++) {
+            try { d[i] = Math.max(1, Math.min(40, Integer.parseInt(p[i].trim()))); } catch (NumberFormatException ignored) { }
+        }
+        return d;
+    }
+
+    /** Toca uno para usarlo; mantén presionado (clic derecho en el PC) para cambiar su valor. */
+    private View buildWidthPresets() {
+        LinearLayout row = new LinearLayout(this);
+        row.setPadding(0, dp(4), 0, 0);
+        widthChips = new TextView[4];
+        for (int i = 0; i < 4; i++) {
+            final int k = i;
+            TextView t = new TextView(this);
+            t.setTextSize(13);
+            t.setGravity(Gravity.CENTER);
+            t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            t.setOnClickListener(v -> {
+                st.width = widthPresets()[k];
+                refreshProps();
+                stateChanged("w");
+            });
+            t.setOnLongClickListener(v -> { editWidthPreset(k); return true; });
+            t.setContentDescription("Grosor predeterminado");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(32), 1);
+            lp.setMargins(i == 0 ? 0 : dp(3), 0, i == 3 ? 0 : dp(3), 0);
+            row.addView(t, lp);
+            widthChips[i] = t;
+        }
+        refreshWidthChips();
+        return row;
+    }
+
+    private void refreshWidthChips() {
+        if (widthChips == null) return;
+        int[] w = widthPresets();
+        int cur = Math.round(st.width);
+        for (int i = 0; i < 4; i++) {
+            boolean on = w[i] == cur;
+            widthChips[i].setText(String.valueOf(w[i]));
+            widthChips[i].setTextColor(on ? 0xFFFFFFFF : Ui.INK);
+            android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+            g.setColor(on ? Ui.GREEN : 0x14000000);
+            g.setCornerRadius(dp(10));
+            widthChips[i].setBackground(g);
+        }
+    }
+
+    private void editWidthPreset(final int k) {
+        final EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setText(String.valueOf(Math.round(st.width)));
+        e.selectAll();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(Ui.label(this, "Grosor para este botón (1 a 40). Viene con el grosor que usas ahora.", 13, 0xFF555555));
+        box.addView(e);
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("Cambiar grosor predeterminado").setView(box)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    int v;
+                    try { v = Integer.parseInt(e.getText().toString().trim()); } catch (NumberFormatException x) { return; }
+                    v = Math.max(1, Math.min(40, v));
+                    int[] p = widthPresets();
+                    p[k] = v;
+                    prefs.edit().putString("widthPresets", p[0] + "," + p[1] + "," + p[2] + "," + p[3]).apply();
+                    st.width = v;
+                    refreshProps();
+                    stateChanged("w");
+                })
+                .setNeutralButton("Volver a 2, 4, 8, 15", (d, w) -> { prefs.edit().remove("widthPresets").apply(); refreshWidthChips(); })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
     private void gap(LinearLayout parent) { parent.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1)); }
 
     private View buildProps() {
@@ -1101,11 +1183,13 @@ public final class MotionActivity extends Activity
                 if (!user) return;
                 st.width = v + 1;
                 widthLabel.setText("Grosor: " + (v + 1));
+                refreshWidthChips();
             }
             @Override public void onStartTrackingTouch(SeekBar s) { }
             @Override public void onStopTrackingTouch(SeekBar s) { stateChanged("w"); }
         });
         col.addView(widthBar);
+        col.addView(buildWidthPresets());
 
         LinearLayout edit = new LinearLayout(this);
         edit.setPadding(0, dp(8), 0, 0);
@@ -1120,7 +1204,7 @@ public final class MotionActivity extends Activity
         addBtn(edit2, "△", "Subir un lugar", () -> cmd("up"));
         addBtn(edit2, "▽", "Bajar un lugar", () -> cmd("down"));
         addBtn(edit2, "⤢", "Ajustar la mesa a la pantalla", () -> cmd("fit"));
-        addBtn(edit2, "☰", "Menú", this::menu);
+        if (!isSolo()) addBtn(edit2, "☰", "Menú", this::menu);
         col.addView(edit2);
 
         // ---- símbolo gráfico
@@ -3053,7 +3137,13 @@ public final class MotionActivity extends Activity
         request(op("layer", "l", layer, which, v));
     }
 
-    @Override public void moveKey(int layer, int from, int to) {
+    @Override public void renameLayer(int layer) { rename(layer); }
+    @Override public void moveLayer(int from, int to) {
+        if (from < 0 || to < 0 || from >= T().size() || to >= T().size() || from == to) return;
+        request(op("layerMove", "l", from, "to", to));
+        select(to, st.frame);
+    }
+        @Override public void moveKey(int layer, int from, int to) {
         request(op("moveKey", "l", layer, "f", from, "to", to));
         select(layer, to);
     }
@@ -3316,8 +3406,14 @@ public final class MotionActivity extends Activity
                 "Guardar solo en el archivo .dmo: " + (autoFile() ? "sí ✓" : "no"),
                 "Escenas de la película…", "Exportar este fotograma como imagen (PNG)…",
                 "Biblioteca (símbolos, imágenes y sonidos)…", "Grabar voz…"};
+        // en el PC no hay papel de teléfono ni mesa aparte que traer o dar permisos: esas opciones no se muestran
+        final java.util.List<Integer> shown = new java.util.ArrayList<>();
+        for (int i = 0; i < items.length; i++) if (!(desk && (i == 5 || i == 7 || i == 13))) shown.add(i);
+        String[] vis = new String[shown.size()];
+        for (int i = 0; i < vis.length; i++) vis[i] = items[shown.get(i)];
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
-                .setItems(items, (d, w) -> {
+                .setItems(vis, (d, wi) -> {
+                    int w = shown.get(wi);
                     switch (w) {
                         case 0: Files.save(this, false); break;
                         case 1: Files.save(this, true); break;
@@ -3610,6 +3706,7 @@ public final class MotionActivity extends Activity
             fillSw.set(st.fill, targetFill);
             widthBar.setProgress(Math.round(st.width) - 1);
             widthLabel.setText("Grosor: " + Math.round(st.width));
+            refreshWidthChips();
             if (fpsLabel != null) fpsLabel.setText(doc.fps + " fps");
             selLabel.setText(selN == 0 ? State.NAMES[st.tool] : State.NAMES[st.tool] + "  ·  " + selN
                     + (selN == 1 ? " forma seleccionada" : " formas seleccionadas"));

@@ -49,7 +49,14 @@ public class EditText extends TextView {
         if (area) { JTextArea a = new JTextArea(); a.setLineWrap(true); a.setWrapStyleWord(true); field = a; }
         else {
             JTextField f = new JTextField();
-            f.addActionListener(e -> { if (action != null) action.onEditorAction(this, 6, null); });
+            f.addActionListener(e -> {
+                if (action != null && action.onEditorAction(this, 6, null)) return;
+                // Enter en un campo de una línea = el botón de aceptar del diálogo (el campo se lo tragaba)
+                javax.swing.JRootPane rp = javax.swing.SwingUtilities.getRootPane(f);
+                java.awt.event.ActionListener al = rp == null ? null
+                        : rp.getActionForKeyStroke(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0));
+                if (al != null) al.actionPerformed(e);
+            });
             field = f;
         }
         field.setOpaque(false);

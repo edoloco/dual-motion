@@ -445,3 +445,18 @@ el código no usa `R`).
 - Teléfono → PC: todo `submit()` de la mesa se manda como `moReq` (no se aplica local; vuelve como `mo`), y
   `moText`/`moEnter`/`moExit`/`moSel`/`moPick`/`moCmd playHere` igual que el extendido. El texto se escribe en el PC.
 - La mesa del PC no guarda autosave ni estado propio; su menú solo tiene conexión, cambiar papel y cerrar.
+
+## Capas: arrastrar para ordenar y doble toque para renombrar
+- `TimelineView`: arrastrar el **nombre** de una capa (no sus íconos ojo/candado/contorno) la cambia de lugar
+  (`layerDragL/To`, línea naranja donde queda, autodesplazamiento en los bordes) → `Host.moveLayer` → op `layerMove`.
+  La lista de nombres ya no se desplaza arrastrando; se desplaza desde la grilla.
+- Doble toque en el nombre (< 400 ms, misma capa) → `Host.renameLayer` → `rename()`.
+
+## Grosores predeterminados
+- Debajo de la barra de Grosor hay 4 botones (por defecto 2, 4, 8, 15; prefs `widthPresets`). Tocar = usar;
+  mantener presionado (clic derecho en el PC) = cambiar su valor (`editWidthPreset`). El que coincide se ve verde.
+- El ☰ del panel de propiedades solo aparece con dos teléfonos (en un solo teléfono y en el PC está el ☰ de la mesa).
+- En el PC el menú ☰ no muestra "Cambiar el papel de este teléfono", "Permisos para la mesa" ni "Traer la mesa al frente".
+- Shim de escritorio: `AlertDialog` cierra primero y después llama al listener (si la opción abría otro diálogo,
+  ese quedaba como hijo del que se cerraba y desaparecía: "Renombrar" no hacía nada). Enter en un `EditText` de una
+  línea dispara el botón de aceptar.
