@@ -93,12 +93,24 @@ final class Brush {
         ArrayList<Float> nodes = new ArrayList<>();
         ArrayList<Integer> starts = new ArrayList<>();
         for (float[] loop : loops) {
-            float[] simp = Fill.simplify(loop, 0.5f);
-            if (simp.length < 6) continue;
+            // el borde de los píxeles es una escalera: se suaviza y se simplifica, y cada punto pasa a ser una
+            // curva (manillas tipo Catmull-Rom). Así el trazo es una forma vectorial lisa, sin dientes de sierra.
+            float[] simp = Fill.simplify(smoothLoop(loop), 0.6f);
+            int c = simp.length / 2;
+            if (c < 3) continue;
             if (!nodes.isEmpty()) starts.add(nodes.size() / 6);
-            for (int i = 0; i < simp.length; i += 2) {
-                float x = g.area.left + simp[i] / g.sc, y = g.area.top + simp[i + 1] / g.sc;
-                for (int j = 0; j < 3; j++) { nodes.add(x); nodes.add(y); }
+            for (int i = 0; i < c; i++) {
+                int a = (i + c - 1) % c, b = (i + 1) % c;
+                float x = simp[i * 2], y = simp[i * 2 + 1];
+                float tx = (simp[b * 2] - simp[a * 2]) / 6f, ty = (simp[b * 2 + 1] - simp[a * 2 + 1]) / 6f;
+                // en una punta (giro brusco) la manilla se acorta para que no se pase de largo
+                float la = (float) Math.hypot(x - simp[a * 2], y - simp[a * 2 + 1]);
+                float lb = (float) Math.hypot(simp[b * 2] - x, simp[b * 2 + 1] - y);
+                float tl = (float) Math.hypot(tx, ty), lim = Math.min(la, lb) / 2f;
+                if (tl > lim && tl > 0) { tx *= lim / tl; ty *= lim / tl; }
+                nodes.add(g.area.left + x / g.sc); nodes.add(g.area.top + y / g.sc);
+                nodes.add(g.area.left + (x - tx) / g.sc); nodes.add(g.area.top + (y - ty) / g.sc);
+                nodes.add(g.area.left + (x + tx) / g.sc); nodes.add(g.area.top + (y + ty) / g.sc);
             }
         }
         if (nodes.size() < 18) return null;
@@ -111,6 +123,31 @@ final class Brush {
         sh.stroke = 0;
         sh.width = 0;
         return sh;
+    }
+
+    /**
+     * Contorno cerrado de esquinas de píxeles → contorno liso: el punto medio de cada tramo (la escalera queda en
+     * diagonal) y luego dos pasadas de promedio con los vecinos (1-2-1). Se mueve menos de medio píxel.
+     */
+    static float[] smoothLoop(float[] p) {
+        int n = p.length / 2;
+        if (n < 4) return p;
+        float[] a = new float[n * 2];
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            a[i * 2] = (p[i * 2] + p[j * 2]) / 2f;
+            a[i * 2 + 1] = (p[i * 2 + 1] + p[j * 2 + 1]) / 2f;
+        }
+        float[] b = new float[n * 2];
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < n; i++) {
+                int u = (i + n - 1) % n, v = (i + 1) % n;
+                b[i * 2] = (a[u * 2] + 2 * a[i * 2] + a[v * 2]) / 4f;
+                b[i * 2 + 1] = (a[u * 2 + 1] + 2 * a[i * 2 + 1] + a[v * 2 + 1]) / 4f;
+            }
+            float[] t = a; a = b; b = t;
+        }
+        return a;
     }
 
     // ---------------------------------------------------------------- pincel
@@ -130,7 +167,7 @@ final class Brush {
         RectF area = new RectF();
         path.computeBounds(area, true);
         area.inset(-width / 2 - 3, -width / 2 - 3);
-        Grid g = new Grid(area, Math.max(1, pxPerUnit * 1.5f));
+        Grid g = new Grid(area, Math.max(2, pxPerUnit * 2f));
         boolean[] m = strokeMask(g, path, width);
         int inside = -1;
         if (mode == INSIDE) { // solo dentro del relleno donde empezó el trazo

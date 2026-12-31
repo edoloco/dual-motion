@@ -313,6 +313,17 @@ public final class MotionActivity extends Activity
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         int k = e.getKeyCode();
         boolean typing = getCurrentFocus() instanceof EditText;
+        // mantener presionado el espacio = la mano (mover la mesa); al soltarlo vuelve la herramienta de antes
+        if (k == android.view.KeyEvent.KEYCODE_SPACE && role != null && !isMesa() && !typing && !previewOpen()) {
+            if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                if (spaceTool < 0) { spaceTool = st.tool; if (st.tool != State.HAND) setTool(State.HAND); }
+            } else if (e.getAction() == android.view.KeyEvent.ACTION_UP && spaceTool >= 0) {
+                int back = spaceTool;
+                spaceTool = -1;
+                if (st.tool == State.HAND && back != State.HAND) setTool(back);
+            }
+            return true;
+        }
         if (!typing && role != null && !isMesa() && e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
             switch (k) {
                 case android.view.KeyEvent.KEYCODE_ENTER:
@@ -338,6 +349,9 @@ public final class MotionActivity extends Activity
      * Supr borrar lo elegido, Enter probar y las letras de las herramientas (V, A, Q, P, T, N, R, O, Y, B, K, S, I,
      * E, H).
      */
+    /** Herramienta que había antes de mantener el espacio (-1 = el espacio no está presionado). */
+    private int spaceTool = -1;
+
     private boolean shortcut(android.view.KeyEvent e) {
         int k = e.getKeyCode();
         if (e.isCtrlPressed()) {
@@ -1801,6 +1815,7 @@ public final class MotionActivity extends Activity
                 case "up": stage.orderSelection("up"); break;
                 case "down": stage.orderSelection("down"); break;
                 case "fit": stage.fit(); break;
+                case "selAll": stage.selectAll(); break;
                 case "toSym": stage.convertToSymbol(); break;
                 case "editSym": stage.editSelectedSymbol(); break;
                 case "loop0": stage.setInstLoop(0, -1); break;
@@ -3138,6 +3153,11 @@ public final class MotionActivity extends Activity
     }
 
     @Override public void renameLayer(int layer) { rename(layer); }
+    @Override public void keyTapped(int layer, int frame) {
+        // como en Flash: elegir el fotograma selecciona su contenido (con la flecha, para verlo y moverlo o borrarlo)
+        if (st.tool != State.SEL && st.tool != State.SUB && st.tool != State.FREE) setTool(State.SEL);
+        cmd("selAll");
+    }
     @Override public void moveLayer(int from, int to) {
         if (from < 0 || to < 0 || from >= T().size() || to >= T().size() || from == to) return;
         request(op("layerMove", "l", from, "to", to));

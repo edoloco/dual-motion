@@ -198,6 +198,19 @@ public final class StageView extends View {
         submitSet(idx, ss);
     }
 
+    /** Selecciona todo lo del fotograma actual de la capa actual (al tocar su punto en la línea de tiempo). */
+    public void selectAll() {
+        validateSel();
+        MDoc.Layer L = curLayer();
+        MDoc.Key k = curKey();
+        if (L == null || L.audio || k == null) return;
+        if (L.lock) { Ui.toast(getContext(), "La capa está bloqueada"); return; }
+        ArrayList<Integer> all = new ArrayList<>();
+        for (int i = 0; i < k.shapes.size(); i++) all.add(i);
+        setSel(all);
+        invalidate();
+    }
+
     public void deleteSelection() {
         validateSel();
         if (sel.isEmpty()) { Ui.toast(getContext(), "No hay nada seleccionado"); return; }

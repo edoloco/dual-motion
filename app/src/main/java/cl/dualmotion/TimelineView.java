@@ -40,6 +40,8 @@ public final class TimelineView extends View {
         void moveLayer(int from, int to);
         /** Doble toque en el nombre de una capa: cambiarle el nombre. */
         void renameLayer(int layer);
+        /** Se tocó el punto de un fotograma clave: seleccionar todo lo que tiene. */
+        void keyTapped(int layer, int frame);
         /** Cambió el trozo de sonido elegido (para mostrar su volumen). */
         void clipSelected();
     }
@@ -450,7 +452,11 @@ public final class TimelineView extends View {
             return;
         }
         int f = frameAt(x);
-        if (f >= 0) host.select(l, f);
+        if (f >= 0) {
+            host.select(l, f);
+            MDoc.Layer L = host.layers().get(l);
+            if (!L.audio && L.keys.containsKey(f)) host.keyTapped(l, f);
+        }
     }
 
     // ---------------------------------------------------------------- mover fotogramas clave

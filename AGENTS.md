@@ -460,3 +460,14 @@ el código no usa `R`).
 - Shim de escritorio: `AlertDialog` cierra primero y después llama al listener (si la opción abría otro diálogo,
   ese quedaba como hijo del que se cerraba y desaparecía: "Renombrar" no hacía nada). Enter en un `EditText` de una
   línea dispara el botón de aceptar.
+
+## Pincel liso (sin dientes de sierra)
+- El pincel y el borrador pasan por una máscara de píxeles y vuelven a vector (`Brush.vectorize`). El borde
+  trazado es una escalera: `Brush.smoothLoop` lo suaviza (puntos medios + 2 pasadas 1-2-1), `Fill.simplify(…, 0.6)`
+  y cada punto queda con manillas Catmull-Rom (acortadas en las puntas). La máscara del pincel va a ≥ 2 px por unidad.
+
+## Espacio = mano; tocar el punto del clave selecciona su contenido
+- Mantener presionado el espacio activa la Mano; al soltarlo vuelve la herramienta anterior (`spaceTool`).
+  Con la vista previa abierta, el espacio sigue pausando. Enter reproduce.
+- Tocar un fotograma clave en la línea de tiempo → `Host.keyTapped` → herramienta Selección (si no hay una de
+  selección) + `cmd("selAll")` → `StageView.selectAll()`. Supr / Retroceso borra la selección.
