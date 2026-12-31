@@ -76,7 +76,8 @@ public final class LinkService extends Service implements Net.Listener {
         Notification n = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentTitle("DUAL Motion")
-                .setContentText(MotionActivity.EDIT.equals(r) ? "Mesa de trabajo lista para el principal" : "Conectado con la mesa de trabajo")
+                .setContentText(MotionActivity.EDIT.equals(r) ? "Mesa de trabajo lista para el principal"
+                        : MotionActivity.MESA.equals(r) ? "Mesa de trabajo de DUAL Motion en el PC" : "Conectado con la mesa de trabajo")
                 .setContentIntent(PendingIntent.getActivity(this, 1, new Intent(this, MotionActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
                 .setOngoing(true)

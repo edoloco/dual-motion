@@ -421,3 +421,27 @@ el código no usa `R`).
 ## Papel cebolla
 - `Render.onionLayer`: la cebolla de cada capa se dibuja justo antes que la capa (encima de las de abajo), en
   `draw` y en los tres trozos del caché. Antes iba toda debajo de todas las capas y un fondo pintado la tapaba.
+
+## Programa para Windows (`desktop/`)
+- El mismo código de Android corre en el PC **sin cambios**: `desktop/src/android/**` reimplementa en Java2D/Swing las
+  clases de Android que usa la app (graphics, view, widget, app, content, os, media…) y `desktop/src/org/json` trae
+  org.json. Lista de archivos compartidos en `desktop/build.sh` (`SHARED`); si un archivo nuevo de la app se usa en
+  la pantalla, agrégalo ahí. Si usas una API de Android nueva, agrégala al shim (misma firma) o el job `windows` falla.
+- Propios del PC (misma API que los de Android): `LinkService`, `Updater` (busca el asset "windows" del release),
+  `Export` (ffmpeg: frames BGRA por tubería → libx264 + AAC), `DesktopMain`, `Icon`.
+- `MotionActivity.desk = true` en el PC: papel SOLO, paneles más angostos, atajos de teclado (`shortcut()`:
+  Ctrl+Z/Y/S/O/C/V, F5/F6/F7, Supr, letras de herramientas). Mouse: izquierdo = dedo, rueda = zoom,
+  botón medio / Alt / arrastre derecho = mover con dos dedos, clic derecho = mantener presionado.
+- Audio con `ffmpeg.exe` (va dentro del zip): decodificar (MediaExtractor/MediaCodec), grabar voz (WAV → m4a) y MP4.
+- Datos en `%APPDATA%\DUAL Motion`; videos en Videos › DUAL Motion; PNG en Imágenes › DUAL Motion.
+- CI: job `windows` (windows-latest, JDK 21) → jpackage app-image + ffmpeg → `DualMotion-Windows.zip` en el mismo release.
+- Prueba local en Linux: compilar como `desktop/build.sh` y correr `java -Ddm.scale=1.0 -cp … cl.dualmotion.DesktopMain` bajo Xvfb.
+
+### Teléfono como mesa del PC (opcional)
+- Papel nuevo `MESA = "mesa"` en el teléfono ("Mesa del PC" al elegir papel). El PC (desk + SOLO) es dueño del
+  documento y es host de `Net` (puerto 47830, baliza 47831); el teléfono es cliente, como el principal.
+- PC → teléfono: `moFull` al conectar y al cambiar de escena (`deskSync()`), `mo` tras cada `submit`, `moState` en
+  `stateChanged`, imágenes y sonidos a pedido (`moImgReq`/`moSndReq`).
+- Teléfono → PC: todo `submit()` de la mesa se manda como `moReq` (no se aplica local; vuelve como `mo`), y
+  `moText`/`moEnter`/`moExit`/`moSel`/`moPick`/`moCmd playHere` igual que el extendido. El texto se escribe en el PC.
+- La mesa del PC no guarda autosave ni estado propio; su menú solo tiene conexión, cambiar papel y cerrar.

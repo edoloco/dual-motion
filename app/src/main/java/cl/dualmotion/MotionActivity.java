@@ -49,6 +49,11 @@ public final class MotionActivity extends Activity
         implements StageView.Host, TimelineView.Host, PlayerBar.Host, Net.Listener {
 
     public static final String VIEW = "view", EDIT = "edit", SOLO = "solo";
+    /**
+     * "Mesa del PC": este teléfono es la mesa de trabajo de DUAL Motion para Windows (el PC tiene el documento y
+     * las herramientas; aquí se dibuja y cada cambio se le pide al PC, como el principal se lo pide al extendido).
+     */
+    public static final String MESA = "mesa";
     static final String RELEASES = "https://github.com/edoloco/dual-motion/releases";
 
     private SharedPreferences prefs;
@@ -122,18 +127,19 @@ public final class MotionActivity extends Activity
     private void start(String r) {
         role = r;
         if (EDIT.equals(r)) { setShowWhenLocked(true); setTurnScreenOn(true); }
-        if (!isView()) { loadMovieOwner(); loadAutosave(); afterSceneLoaded(); }
-        if (!isEdit()) restoreState();
+        if (!isView() && !isMesa()) { loadMovieOwner(); loadAutosave(); afterSceneLoaded(); }
+        if (!isEdit() && !isMesa()) restoreState();
         // volvió después de que Android cerrara la app (poca memoria): se sigue en la misma capa y fotograma, y no
         // en el primero (el principal le manda su estado al extendido apenas se conecta)
-        if (savedSt != null && !isEdit()) {
+        if (savedSt != null && !isEdit() && !isMesa()) {
             try { st.from(new JSONObject(savedSt)); } catch (Exception ignored) { }
             if (isSolo()) clampState();
         }
         savedSt = null;
-        if (isEdit()) buildEdit(); else buildMain();
+        if (isEdit() || isMesa()) buildEdit(); else buildMain();
         keepClearOfCutout(root);
-        if (!isSolo()) { LinkService.start(this, role); LinkService.attach(this); }
+        // en el PC también: un teléfono se puede conectar como "Mesa del PC" (opcional)
+        if (!isSolo() || desk) { LinkService.start(this, role); LinkService.attach(this); }
         ui.postDelayed(() -> Crash.showIfAny(this), 800);
         Sounds.onChange = () -> { if (tl != null) tl.invalidate(); };
         Sounds.warm(this, doc);
@@ -215,9 +221,16 @@ public final class MotionActivity extends Activity
     private boolean isView() { return VIEW.equals(role); }
     private boolean isEdit() { return EDIT.equals(role); }
     private boolean isSolo() { return SOLO.equals(role); }
+    private boolean isMesa() { return MESA.equals(role); }
+
+    /**
+     * DUAL Motion para Windows (la misma pantalla, compilada en el escritorio): un solo equipo, pero acostado y con
+     * la mesa al centro, en vez de "mitad y mitad". En el teléfono siempre es false.
+     */
+    static boolean desk;
 
     /** Un solo teléfono: siempre parado, mitad y mitad (arriba lo del principal, abajo la mesa). */
-    private boolean half() { return isSolo(); }
+    private boolean half() { return isSolo() && !desk; }
 
     @Override protected void onResume() { super.onResume(); hideBars(); keepStage = false; }
 
@@ -264,7 +277,7 @@ public final class MotionActivity extends Activity
         super.onStop();
         visible = false;
         if (role == null) return;
-        if (!isEdit()) saveFileNow(true); // a segundo plano: queda guardado en el archivo
+        if (!isEdit() && !isMesa()) saveFileNow(true); // a segundo plano: queda guardado en el archivo
         if (isEdit()) send("moVis", "on", false);
         // el principal se fue a segundo plano: la mesa se esconde (no si solo se abrió un selector o un permiso)
         else if (isView() && connected && !keepStage && !isChangingConfigurations()) send("moHide");
@@ -285,8 +298,8 @@ public final class MotionActivity extends Activity
     @Override protected void onPause() {
         super.onPause();
         if (role == null) return;
-        if (!isView()) snapshot(false);
-        if (!isEdit()) saveState();
+        if (!isView() && !isMesa()) snapshot(false);
+        if (!isEdit() && !isMesa()) saveState();
         if (recorder != null && recStop != null) recStop.run(); // se fue de la app: se guarda lo grabado
     }
 
@@ -300,7 +313,7 @@ public final class MotionActivity extends Activity
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         int k = e.getKeyCode();
         boolean typing = getCurrentFocus() instanceof EditText;
-        if (!typing && role != null && e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+        if (!typing && role != null && !isMesa() && e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
             switch (k) {
                 case android.view.KeyEvent.KEYCODE_ENTER:
                 case android.view.KeyEvent.KEYCODE_NUMPAD_ENTER:
@@ -314,8 +327,51 @@ public final class MotionActivity extends Activity
                     if (!isEdit()) { select(st.layer, st.frame + 1); return true; }
                     break;
             }
+            if (!isEdit() && shortcut(e)) return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    /**
+     * Atajos de teclado como en Flash (con teclado: en el PC o un teléfono/tablet con teclado): Ctrl+Z / Ctrl+Y
+     * deshacer y rehacer, Ctrl+S guardar, Ctrl+O abrir, F5 / Mayús+F5 fotograma, F6 clave, F7 clave vacío,
+     * Supr borrar lo elegido, Enter probar y las letras de las herramientas (V, A, Q, P, T, N, R, O, Y, B, K, S, I,
+     * E, H).
+     */
+    private boolean shortcut(android.view.KeyEvent e) {
+        int k = e.getKeyCode();
+        if (e.isCtrlPressed()) {
+            switch (k) {
+                case android.view.KeyEvent.KEYCODE_Z: request(op(e.isShiftPressed() ? "redo" : "undo")); return true;
+                case android.view.KeyEvent.KEYCODE_Y: request(op("redo")); return true;
+                case android.view.KeyEvent.KEYCODE_S: Files.save(this, e.isShiftPressed()); return true;
+                case android.view.KeyEvent.KEYCODE_O: Files.open(this); return true;
+                case android.view.KeyEvent.KEYCODE_C: copyFrames(st.layer, st.frame, 1); return true;
+                case android.view.KeyEvent.KEYCODE_V: pasteFrames(st.layer, st.frame); return true;
+            }
+            return false;
+        }
+        switch (k) {
+            case android.view.KeyEvent.KEYCODE_F5: frameOp(e.isShiftPressed() ? "delFrame" : "frame", false); return true;
+            case android.view.KeyEvent.KEYCODE_F6: case android.view.KeyEvent.KEYCODE_F7: {
+                JSONObject o = op("key", "l", st.layer, "f", st.frame);
+                if (k == android.view.KeyEvent.KEYCODE_F7) try { o.put("blank", 1); } catch (JSONException ignored) { }
+                request(o);
+                return true;
+            }
+            case android.view.KeyEvent.KEYCODE_FORWARD_DEL: case android.view.KeyEvent.KEYCODE_DEL: cmd("delSel"); return true;
+        }
+        if (e.isShiftPressed() || e.isAltPressed()) return false;
+        int[][] tools = {{android.view.KeyEvent.KEYCODE_V, State.SEL}, {android.view.KeyEvent.KEYCODE_A, State.SUB},
+                {android.view.KeyEvent.KEYCODE_Q, State.FREE}, {android.view.KeyEvent.KEYCODE_P, State.PEN},
+                {android.view.KeyEvent.KEYCODE_T, State.TEXT}, {android.view.KeyEvent.KEYCODE_N, State.LINE},
+                {android.view.KeyEvent.KEYCODE_R, State.RECT}, {android.view.KeyEvent.KEYCODE_O, State.OVAL},
+                {android.view.KeyEvent.KEYCODE_Y, State.PENCIL}, {android.view.KeyEvent.KEYCODE_B, State.BRUSH},
+                {android.view.KeyEvent.KEYCODE_K, State.BUCKET}, {android.view.KeyEvent.KEYCODE_S, State.INK},
+                {android.view.KeyEvent.KEYCODE_I, State.DROPPER}, {android.view.KeyEvent.KEYCODE_E, State.ERASER},
+                {android.view.KeyEvent.KEYCODE_H, State.HAND}};
+        for (int[] t : tools) if (t[0] == k) { setTool(t[1]); return true; }
+        return false;
     }
 
     @Override public void onBackPressed() {
@@ -356,6 +412,7 @@ public final class MotionActivity extends Activity
         row.addView(roleCard("Principal", "Arriba: herramientas, línea de tiempo y vista previa", VIEW, true));
         row.addView(roleCard("Extendido", "Abajo: la mesa de trabajo para dibujar", EDIT, false));
         row.addView(roleCard("Un solo teléfono", "Parado: arriba herramientas, abajo la mesa", SOLO, false));
+        row.addView(roleCard("Mesa del PC", "Dibujar aquí con DUAL Motion abierto en Windows (mismo WiFi)", MESA, false));
         box.addView(row);
         setContentView(box);
     }
@@ -374,7 +431,7 @@ public final class MotionActivity extends Activity
         c.addView(a);
         c.addView(b);
         c.setOnClickListener(v -> { prefs.edit().putString("role", r).apply(); recreate(); });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(200), dp(130));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(170), dp(140));
         lp.setMargins(dp(8), 0, dp(8), 0);
         c.setLayoutParams(lp);
         return c;
@@ -526,7 +583,7 @@ public final class MotionActivity extends Activity
         Ui.panel(tlBox, Ui.glass(this));
         tlBox.setPadding(dp(2), dp(2), dp(2), dp(2));
         tlBox.addView(tl, new FrameLayout.LayoutParams(-1, -1));
-        center.addView(tlBox, new LinearLayout.LayoutParams(-1, 0, isSolo() ? 0.42f : 1));
+        center.addView(tlBox, new LinearLayout.LayoutParams(-1, 0, isSolo() ? (desk ? 0.3f : 0.42f) : 1));
 
         // reproducción (como el control de video de ChronOS), encima de las herramientas de fotograma
         player = new PlayerBar(this, this);
@@ -539,7 +596,7 @@ public final class MotionActivity extends Activity
             Ui.panel(sBox, Ui.glass(this));
             sBox.addView(stage, new FrameLayout.LayoutParams(-1, -1));
             addStageBar(sBox);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, 0, 0.58f);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, 0, desk ? 0.7f : 0.58f);
             slp.setMargins(0, dp(6), 0, 0);
             center.addView(sBox, slp);
         }
@@ -897,7 +954,7 @@ public final class MotionActivity extends Activity
      * previa. Otra vez (o tocar la línea de tiempo) lo detiene y el cabezal queda donde iba.
      */
     @Override public void playHere() {
-        if (isEdit()) { send("moCmd", "c", "playHere"); return; }
+        if (isEdit() || isMesa()) { send("moCmd", "c", "playHere"); return; }
         if (playing) { if (previewOpen()) pausePreview(); else stopHere(); return; }
         int at = st.rootFrame();
         int from = at >= doc.length() - 1 ? 0 : at;
@@ -1559,8 +1616,8 @@ public final class MotionActivity extends Activity
     private void request(JSONObject o) {
         if (st.inSymbol() && !o.has("sym") && !DOC_OPS.contains(o.optString("op")))
             try { o.put("sym", st.sym); } catch (JSONException ignored) { }
-        if (isView()) {
-            if (!connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
+        if (isView() || isMesa()) {
+            if (!connected) { Ui.toast(this, isMesa() ? "Sin conexión con el PC" : "Sin conexión con el extendido"); return; }
             JSONObject m = new JSONObject();
             try { m.put("t", "moReq"); m.put("op", o); } catch (JSONException ignored) { }
             sendRaw(m);
@@ -1575,9 +1632,17 @@ public final class MotionActivity extends Activity
     private boolean lastOk;
 
     @Override public void submit(JSONObject o) {
+        if (isMesa()) { // lo dibujado aquí se le pide al PC; vuelve como "mo" y recién ahí se aplica
+            if (!connected) { Ui.toast(this, "Sin conexión con el PC"); lastOk = false; return; }
+            JSONObject m = new JSONObject();
+            try { m.put("t", "moReq"); m.put("op", o); } catch (JSONException ignored) { }
+            sendRaw(m);
+            lastOk = true;
+            return;
+        }
         lastOk = doc.apply(o);
         if (!lastOk) return;
-        if (isEdit()) {
+        if (isEdit() || (desk && connected)) {
             try {
                 JSONObject m = new JSONObject(o.toString());
                 m.put("t", "mo");
@@ -1611,6 +1676,11 @@ public final class MotionActivity extends Activity
         refreshAll();
         if (isSolo()) {
             if (ap != null && stage != null) stage.styleSelection(ap);
+            if (desk && connected) { // la mesa del PC sigue la herramienta, los colores y el fotograma
+                JSONObject m = st.toJson();
+                try { m.put("t", "moState"); if (ap != null) m.put("ap", ap); } catch (JSONException ignored) { }
+                sendRaw(m);
+            }
             return;
         }
         if (isView()) {
@@ -1636,9 +1706,9 @@ public final class MotionActivity extends Activity
 
     /** Acciones sobre la selección, que vive en la mesa (extendido). */
     private void cmd(String c) {
-        if (c.startsWith("pick:")) { if (!isEdit()) pickHere(c.substring(5)); return; }
-        if ("library".equals(c)) { if (!isEdit()) openLibrary(); return; }
-        if ("rec".equals(c)) { if (!isEdit()) recordVoice(); return; }
+        if (c.startsWith("pick:")) { if (!isEdit() && !isMesa()) pickHere(c.substring(5)); return; }
+        if ("library".equals(c)) { if (!isEdit() && !isMesa()) openLibrary(); return; }
+        if ("rec".equals(c)) { if (!isEdit() && !isMesa()) recordVoice(); return; }
         if (stage != null) {
             switch (c) {
                 case "delSel": stage.deleteSelection(); break;
@@ -1669,7 +1739,7 @@ public final class MotionActivity extends Activity
     }
 
     // ================================================================ red
-    private void sendRaw(JSONObject m) { if (!isSolo()) LinkService.send(m); }
+    private void sendRaw(JSONObject m) { if (!isSolo() || desk) LinkService.send(m); }
 
     private void send(String t, Object... kv) {
         JSONObject m = new JSONObject();
@@ -1682,6 +1752,12 @@ public final class MotionActivity extends Activity
 
     @Override public void onState(boolean on, String info) {
         connected = on;
+        if (desk && isSolo()) { // PC: se conectó (o se fue) un teléfono como mesa
+            if (on) { deskSync(); Ui.toast(this, "Teléfono conectado como mesa: dibuja en él"); }
+            else Ui.toast(this, "El teléfono se desconectó (puedes seguir aquí)");
+        } else if (isMesa()) {
+            Ui.toast(this, on ? "Conectado con DUAL Motion en el PC" : "Buscando DUAL Motion en el PC…");
+        }
         if (isEdit()) {
             if (on) {
                 JSONObject m = new JSONObject();
@@ -1735,6 +1811,7 @@ public final class MotionActivity extends Activity
                 st.fill = m.optInt("fc", st.fill);
                 st.width = (float) m.optDouble("sw", st.width);
                 refreshProps();
+                if (desk) stateChanged(null); // la mesa del teléfono también ve los colores nuevos
                 break;
             case "moSel":
                 selN = m.optInt("n");
@@ -1746,17 +1823,17 @@ public final class MotionActivity extends Activity
                 refreshProps();
                 break;
             case "moEnter":
-                if (isView()) enterSymbol(m.optInt("l"), m.optInt("f"), m.optInt("i"));
+                if (isView() || desk) enterSymbol(m.optInt("l"), m.optInt("f"), m.optInt("i"));
                 break;
             case "moText": // la mesa tocó con la herramienta Texto: se escribe aquí, en el principal
-                if (isView()) textDialog(m.optInt("i", -1), (float) m.optDouble("x"), (float) m.optDouble("y"),
+                if (isView() || desk) textDialog(m.optInt("i", -1), (float) m.optDouble("x"), (float) m.optDouble("y"),
                         m.optJSONObject("s") == null ? null : MDoc.Shape.from(m.optJSONObject("s")));
                 break;
             case "moExit":
-                if (isView()) exitSymbol();
+                if (isView() || desk) exitSymbol();
                 break;
             case "moQuit":
-                quit(false);
+                if (!desk) quit(false); // un teléfono que se va no cierra el programa del PC
                 break;
             // ---- llegan al extendido
             // ---- escenas
@@ -1816,6 +1893,15 @@ public final class MotionActivity extends Activity
         }
     }
 
+    /** PC: le manda a la mesa del teléfono el documento entero y el estado (al conectarse o al cambiar de escena). */
+    private void deskSync() {
+        if (!desk || !isSolo() || !connected) return;
+        JSONObject m = new JSONObject();
+        try { m.put("t", "moFull"); m.put("doc", doc.toJson()); } catch (JSONException ignored) { }
+        sendRaw(m);
+        stateChanged(null);
+    }
+
     // ================================================================ archivos .dmo
     SharedPreferences prefs() { return prefs; }
 
@@ -1831,6 +1917,7 @@ public final class MotionActivity extends Activity
             docChanged();
             stateChanged(null);
             Sounds.warm(this, doc);
+            deskSync();
             return;
         }
         loadDoc(nd.toJson());
@@ -2506,7 +2593,7 @@ public final class MotionActivity extends Activity
     private void exported(final Uri uri, String name) {
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle("Video listo")
-                .setMessage(name + ".mp4\nQuedó en Películas › DUAL Motion.")
+                .setMessage(name + ".mp4\n" + (desk ? "Quedó en Videos › DUAL Motion." : "Quedó en Películas › DUAL Motion."))
                 .setNegativeButton("Cerrar", null)
                 .setNeutralButton("Compartir", (d, w) -> {
                     try {
@@ -2536,7 +2623,7 @@ public final class MotionActivity extends Activity
 
     @Override public void picked(int stroke, int fill, float width) {
         st.stroke = stroke; st.fill = fill; st.width = width;
-        if (isEdit()) send("moPick", "sc", stroke, "fc", fill, "sw", (double) width);
+        if (isEdit() || isMesa()) send("moPick", "sc", stroke, "fc", fill, "sw", (double) width);
         Ui.toast(this, "Colores tomados");
         refreshProps();
     }
@@ -2547,7 +2634,7 @@ public final class MotionActivity extends Activity
         selSym = Y == null ? null : Y.name;
         selLoop = inst == null ? 0 : inst.loop;
         selFx = first == null ? null : first.fxJson();
-        if (isEdit()) send("moSel", "n", n, "sym", selSym == null ? "" : selSym, "lp", selLoop,
+        if (isEdit() || isMesa()) send("moSel", "n", n, "sym", selSym == null ? "" : selSym, "lp", selLoop,
                 "fx", selFx == null ? new JSONObject() : selFx);
         else refreshProps();
     }
@@ -2778,7 +2865,7 @@ public final class MotionActivity extends Activity
         MDoc.Shape old = k != null && index >= 0 && index < k.shapes.size() && k.shapes.get(index).isText()
                 ? k.shapes.get(index) : null;
         if (old == null) index = -1;
-        if (isEdit()) { // en dos teléfonos se escribe en el principal (ahí está el teclado cómodo)
+        if (isEdit() || isMesa()) { // en dos equipos se escribe en el principal (ahí está el teclado cómodo)
             if (!connected) { Ui.toast(this, "Sin conexión con el principal"); return; }
             try { send("moText", "i", index, "x", (double) x, "y", (double) y, "s", old == null ? JSONObject.NULL : old.toJson()); }
             catch (JSONException ignored) { }
@@ -2893,7 +2980,7 @@ public final class MotionActivity extends Activity
     }
 
     @Override public void enterSymbol(int layer, int frame, int index) {
-        if (isEdit()) { send("moEnter", "l", layer, "f", frame, "i", index); return; } // lo decide el principal
+        if (isEdit() || isMesa()) { send("moEnter", "l", layer, "f", frame, "i", index); return; } // lo decide el principal
         java.util.List<MDoc.Layer> ctx = doc.timeline(st.sym); // la escena, o el símbolo que se edita ahora
         MDoc.Layer PL = layer >= 0 && layer < ctx.size() ? ctx.get(layer) : null;
         MDoc.Pose pp = PL == null ? null : MDoc.pose(PL, frame);
@@ -2922,7 +3009,7 @@ public final class MotionActivity extends Activity
     }
 
     @Override public void exitSymbol() {
-        if (isEdit()) { send("moExit"); return; }
+        if (isEdit() || isMesa()) { send("moExit"); return; }
         if (!st.inSymbol()) return;
         // un nivel hacia afuera: al símbolo que lo contiene, o a la escena
         st.layer = st.pl;
@@ -3211,6 +3298,16 @@ public final class MotionActivity extends Activity
 
     // ================================================================ menú
     @Override public void menu() {
+        if (isMesa()) {
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle("Mesa del PC")
+                    .setItems(new String[]{"Conexión con el PC", "Cambiar el papel de este teléfono", "Cerrar DUAL Motion"}, (d, w) -> {
+                        if (w == 0) connectionDialog();
+                        else if (w == 1) { prefs.edit().remove("role").apply(); LinkService.detach(this); LinkService.stop(this); recreate(); }
+                        else askQuit();
+                    }).show();
+            return;
+        }
         String[] items = {"Guardar", "Guardar como…", "Abrir…", "Nuevo documento", "Conexión",
                 "Cambiar el papel de este teléfono", "Buscar actualización", "Permisos para la mesa",
                 "Exportar video (MP4)", "Agregar sonido…", "Cerrar DUAL Motion", "Acerca de DUAL Motion",
@@ -3286,7 +3383,7 @@ public final class MotionActivity extends Activity
     /** Guarda, avisa al otro teléfono (tell) y cierra la pantalla y la conexión. */
     void quit(boolean tell) {
         stopPlay(false);
-        if (role != null && !isView()) snapshot(true);
+        if (role != null && !isView() && !isMesa()) snapshot(true);
         if (role != null) saveFileNow(true);
         if (tell && !isSolo()) send("moQuit");
         LinkService.detach(this);
@@ -3307,16 +3404,21 @@ public final class MotionActivity extends Activity
     private String roleName() { return isView() ? "Principal" : isEdit() ? "Extendido" : "Un solo teléfono"; }
 
     private void connectionDialog() {
-        if (isSolo()) { Ui.toast(this, "Modo un solo teléfono: no usa conexión"); return; }
+        if (isSolo() && !desk) { Ui.toast(this, "Modo un solo teléfono: no usa conexión"); return; }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), 0);
-        String txt = "Este teléfono: " + roleName() + "\nIP en el WiFi: " + Net.localIp() + "\nEstado: "
+        String txt = desk
+                ? "Este PC: IP en el WiFi " + Net.localIp() + "\nEstado: " + (connected ? "teléfono conectado (" + LinkService.peer() + ")"
+                : "esperando un teléfono") + "\n\nPara dibujar en un teléfono: abre DUAL Motion en el teléfono, elige \"Mesa del PC\" "
+                + "y conéctalo al mismo WiFi. Si no lo encuentra solo, escribe esta IP en el teléfono (☰ › Conexión con el PC)."
+                : "Este teléfono: " + roleName() + "\nIP en el WiFi: " + Net.localIp() + "\nEstado: "
                 + (connected ? "conectado con " + LinkService.peer() : "sin conexión");
         box.addView(Ui.label(this, txt, 15, Ui.INK));
         final EditText ip = new EditText(this);
-        if (isView()) {
-            TextView h = Ui.label(this, "\nSi no se encuentran solos, escribe la IP del extendido:", 13, 0xFF555555);
+        if (isView() || isMesa()) {
+            TextView h = Ui.label(this, isMesa() ? "\nSi no encuentra el PC solo, escribe la IP que muestra DUAL Motion en el PC (☰ › Conexión):"
+                    : "\nSi no se encuentran solos, escribe la IP del extendido:", 13, 0xFF555555);
             box.addView(h);
             ip.setHint("192.168.0.10");
             ip.setInputType(InputType.TYPE_CLASS_PHONE);
@@ -3325,7 +3427,7 @@ public final class MotionActivity extends Activity
         }
         AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle("Conexión").setView(box).setNegativeButton("Cerrar", null);
-        if (isView()) b.setPositiveButton("Conectar", (d, w) -> {
+        if (isView() || isMesa()) b.setPositiveButton("Conectar", (d, w) -> {
             String s = ip.getText().toString().trim();
             prefs.edit().putString("ip", s).apply();
             if (!s.isEmpty()) LinkService.connectTo(s);
@@ -3581,6 +3683,7 @@ public final class MotionActivity extends Activity
         if (cs == null) return;
         doc.scene = cs.name;
         Movie.fill(cs, doc);
+        deskSync();
     }
 
     private void sendProj() {

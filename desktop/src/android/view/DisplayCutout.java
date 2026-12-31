@@ -1,0 +1,8 @@
+package android.view;
+
+public class DisplayCutout {
+    public int getSafeInsetTop() { return 0; }
+    public int getSafeInsetBottom() { return 0; }
+    public int getSafeInsetLeft() { return 0; }
+    public int getSafeInsetRight() { return 0; }
+}
