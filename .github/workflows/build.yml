@@ -83,6 +83,7 @@ jobs:
             --description "DUAL Motion: animación al estilo de Flash 8" \
             --add-modules java.base,java.desktop,java.datatransfer,java.logging,java.prefs,java.xml,jdk.crypto.ec,jdk.charsets,jdk.unsupported,jdk.localedata \
             --java-options "-Dsun.java2d.uiScale=1" --java-options "-Ddm.version=$VERSION_NAME" \
+            --java-options "-Dsun.java2d.d3d=false" --java-options "-Dsun.java2d.noddraw=true" \
             --java-options "-XX:MaxRAMPercentage=60" --java-options "--enable-preview" \
             --java-options "--enable-native-access=ALL-UNNAMED"
 

@@ -507,3 +507,10 @@ el código no usa `R`).
   moviendo el cursor; se leen los paquetes (status, cursor, buttons, pressure) cada 4 ms → `android.view.Pen`, y
   `View.touch` arma el MotionEvent con esa presión y tipo. Goma = TPS_INVERT. Sin WinTab: el lápiz es un mouse.
   Se arranca por reflexión desde DesktopMain (si falla, nada se rompe).
+
+## PC: vista previa sin franjas (tearing)
+- En Windows, con Direct3D y la ventana a pantalla completa, la vista previa se veía en franjas de cuadros distintos
+  (se mostraba a medio refrescar). DesktopMain y jpackage usan `-Dsun.java2d.d3d=false -Dsun.java2d.noddraw=true`:
+  la imagen va por GDI y el compositor de Windows la muestra sincronizada. El MP4 nunca tuvo el problema.
+- La vista previa de la película usa `mFrameMs` (la hora tomada en cada cuadro del reloj), no `movieMs()` en cada
+  dibujo: todo lo que se pinta en un mismo cuadro muestra el mismo fotograma.

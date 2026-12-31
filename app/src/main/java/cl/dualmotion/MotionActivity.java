@@ -4972,6 +4972,7 @@ public final class MotionActivity extends Activity
             Sounds.Plan plan = Movie.plan(this, playMovie, false);
             audio.start(plan, 0, 0);
             mT0 = System.nanoTime();
+            mFrameMs = 0;
             loadMovieScene(0);
             loadMovieScene(1);
             Choreographer.getInstance().postFrameCallback(movieTick);
@@ -5013,6 +5014,7 @@ public final class MotionActivity extends Activity
         @Override public void doFrame(long now) {
             if (!movieMode) return;
             long ms = movieMs();
+            mFrameMs = ms;
             if (ms >= mStarts[mStarts.length - 1]) {
                 if (loop) { audio.stop(); audio.start(Movie.plan(MotionActivity.this, playMovie, false), 0, 0); mT0 = System.nanoTime(); }
                 else { stopMovie(); return; }
@@ -5040,9 +5042,12 @@ public final class MotionActivity extends Activity
     }
 
     /** Dibuja el cuadro de la película que toca (o "abriendo…" si la escena aún no termina de abrirse). */
+    /** La hora de la película en el último cuadro del reloj: cada dibujo de ese cuadro muestra lo mismo. */
+    private long mFrameMs;
+
     private boolean drawMovieFrame(Canvas c, RectF box, Paint stageP) {
         if (!movieMode || playMovie == null) return false;
-        long ms = movieMs();
+        long ms = mFrameMs;
         int i = movieIndex(ms);
         String id = playMovie.order.get(i);
         MDoc d = id.equals(playMovie.cur) ? doc : mDocs.get(id);

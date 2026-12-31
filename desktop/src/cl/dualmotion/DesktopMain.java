@@ -27,6 +27,11 @@ public final class DesktopMain {
 
     public static void main(String[] args) {
         // la escala de Windows la maneja la app (dp): Java no reescala, así todo se ve nítido
+        // Sin Direct3D: la imagen va a Windows por GDI y el compositor de Windows la muestra sincronizada con la
+        // pantalla. Con Direct3D, a pantalla completa (vista previa) se veía "cortada" en franjas de cuadros
+        // distintos (tearing): el dibujo estaba bien, pero se mostraba a medio refrescar.
+        if (System.getProperty("sun.java2d.d3d") == null) System.setProperty("sun.java2d.d3d", "false");
+        if (System.getProperty("sun.java2d.noddraw") == null) System.setProperty("sun.java2d.noddraw", "true");
         System.setProperty("sun.java2d.uiScale", "1");
         System.setProperty("sun.java2d.uiScale.enabled", "false");
         System.setProperty("awt.useSystemAAFontSettings", "on");
