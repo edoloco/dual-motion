@@ -61,7 +61,8 @@ public final class DesktopMain {
 
         Toast.sink = DesktopMain::toast;
         Activity.intents = new Intents();
-        Activity.onFinished = () -> System.exit(0);
+        // al cerrar: primero terminan los guardados en curso (antes se cortaba el .dmo a medio escribir)
+        Activity.onFinished = () -> new Thread(() -> { Files.awaitWrites(30000); System.exit(0); }, "dm-cerrar").start();
         MotionActivity.desk = !Boolean.getBoolean("dm.phone"); // dm.phone: solo para probar el lado del teléfono en el PC
 
         Intent i = new Intent();

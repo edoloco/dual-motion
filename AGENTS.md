@@ -520,3 +520,11 @@ el código no usa `R`).
   a medias. Reintenta 3 veces (400 ms; en Windows un archivo recién escrito puede quedar tomado un momento).
 - Si falla, `Files.lastError` guarda el motivo (excepción y primeras líneas) y `Files.openFailed` lo muestra con
   "Copiar detalle". Antes todo salía como "no es un archivo de DUAL Motion (o es demasiado grande)".
+
+## Guardar .dmo sin archivos cortados
+- Causa del "Unexpected end of ZLIB input stream": en el PC, al cerrar, `finish()` → onStop → `saveFileNow(true)`
+  arranca el guardado en otro hilo y `onFinished` hacía `System.exit(0)` al tiro: el .dmo quedaba a medias.
+- Ahora los guardados pasan por `Files.writer` (cuenta los que están en curso) y DesktopMain espera
+  `Files.awaitWrites(30000)` antes de salir.
+- Archivos comunes (Uri "file": el PC y los proyectos en carpetas de la app) se escriben en `nombre.dmo.guardando`
+  y al final reemplazan al de verdad (`Files.replace`: NIO atómico → NIO → renameTo). Si se corta, queda el anterior.

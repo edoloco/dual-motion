@@ -30,6 +30,24 @@ final class Files {
     private Files() { }
 
     static final int REQ_SAVE = 41, REQ_OPEN = 42;
+
+    /** Guardados que están escribiendo un archivo ahora (en el PC, el programa no se cierra hasta que terminen). */
+    private static final java.util.concurrent.atomic.AtomicInteger writing = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Espera (hasta ms) a que terminen los guardados en curso. true si ya no queda ninguno. */
+    static boolean awaitWrites(long ms) {
+        long end = System.currentTimeMillis() + ms;
+        while (writing.get() > 0 && System.currentTimeMillis() < end) {
+            try { Thread.sleep(50); } catch (InterruptedException e) { break; }
+        }
+        return writing.get() == 0;
+    }
+
+    /** Corre un guardado en otro hilo, contado (se cuenta YA, antes de que el hilo arranque). */
+    private static void writer(Runnable r) {
+        writing.incrementAndGet();
+        new Thread(() -> { try { r.run(); } finally { writing.decrementAndGet(); } }, "dm-guardar").start();
+    }
     static final String DOC_ENTRY = "documento.json", MARK_ENTRY = "dmo.txt";
 
     /** Guardar (en el mismo archivo si ya tiene uno) o Guardar como… */
@@ -131,7 +149,7 @@ final class Files {
         final Context app = a.getApplicationContext();
         final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         final long seq = a.fileSeq();
-        new Thread(() -> {
+        writer(() -> {
             boolean ok;
             try { zip(app, u, cap, parts, movie); ok = true; } catch (Throwable e) { ok = false; }
             final boolean r = ok;
@@ -143,7 +161,7 @@ final class Files {
                 } else if (quiet) saveAs(a);
                 else Ui.toast(a, "No se pudo guardar");
             });
-        }, "dm-guardar").start();
+        });
     }
 
     /**
@@ -164,12 +182,12 @@ final class Files {
         final Context app = a.getApplicationContext();
         final Uri u = Uri.parse(uri);
         final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-        new Thread(() -> {
+        writer(() -> {
             boolean ok;
             try { zip(app, u, json, parts, movie); ok = true; } catch (Throwable e) { ok = false; }
             final boolean r = ok;
             main.post(() -> done.accept(r));
-        }, "dm-guardar").start();
+        });
     }
 
     /** Archivos que van dentro del .dmo: {nombre en el zip, ruta}. */
@@ -201,10 +219,46 @@ final class Files {
 
     /** Uno a la vez (el guardado automático y el de la mano no se pisan). */
     private static synchronized void zip(Context c, Uri u, DocIO.Capture cap, java.util.List<String[]> parts, String movie) throws Exception {
+        // un archivo común (el PC, o un proyecto en las carpetas de la app): se escribe aparte y recién al final
+        // reemplaza al de verdad. Si algo corta el guardado (cerrar, un corte de luz), queda el anterior entero.
+        java.io.File target = "file".equals(u.getScheme()) && u.getPath() != null ? new java.io.File(u.getPath()) : null;
+        if (target != null) {
+            java.io.File tmp = new java.io.File(target.getPath() + ".guardando");
+            try {
+                zipTo(new java.io.FileOutputStream(tmp), cap, parts, movie);
+                if (!replace(tmp, target)) throw new java.io.IOException("no se pudo reemplazar " + target.getName());
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
+            return;
+        }
         OutputStream os;
         try { os = c.getContentResolver().openOutputStream(u, "wt"); }
         catch (Exception e) { os = c.getContentResolver().openOutputStream(u, "w"); }
         if (os == null) throw new Exception("sin salida");
+        zipTo(os, cap, parts, movie);
+    }
+
+    /** tmp pasa a ser target, de una (si se puede) o borrando el viejo y renombrando. */
+    private static boolean replace(java.io.File tmp, java.io.File target) {
+        try {
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            return true;
+        } catch (Throwable ignored) { }
+        try {
+            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            return true;
+        } catch (Throwable ignored) { }
+        // rutas que la API nueva no acepta (letras que el sistema no sabe escribir): a la antigua
+        if (tmp.renameTo(target)) return true;
+        //noinspection ResultOfMethodCallIgnored
+        target.delete();
+        return tmp.renameTo(target);
+    }
+
+    private static void zipTo(OutputStream os, DocIO.Capture cap, java.util.List<String[]> parts, String movie) throws Exception {
         try (ZipOutputStream z = new ZipOutputStream(new java.io.BufferedOutputStream(os, 1 << 16))) {
             z.putNextEntry(new ZipEntry(MARK_ENTRY));
             z.write("DUAL Motion\nformato 1\n".getBytes(StandardCharsets.UTF_8));
@@ -242,7 +296,7 @@ final class Files {
             final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
             final long seq = a.fileSeq();
             final boolean own = u.toString().equals(a.prefs().getString("docUri", null));
-            new Thread(() -> {
+            writer(() -> {
                 boolean ok;
                 try { zip(app, u, cap, parts, movie); ok = true; } catch (Throwable e) { ok = false; }
                 final boolean r = ok;
@@ -250,7 +304,7 @@ final class Files {
                     if (r && own && seq == a.fileSeq()) a.savedToFile();
                     done.accept(r);
                 });
-            }, "dm-guardar").start();
+            });
         });
     }
 
