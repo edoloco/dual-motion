@@ -107,7 +107,7 @@ final class Files {
                 Opened d = read(app, u);
                 main.post(() -> {
                     if (a.isFinishing()) return;
-                    if (d == null) { Ui.toast(a, "No se pudo abrir: no es un archivo de DUAL Motion (o es demasiado grande)"); return; }
+                    if (d == null) { openFailed(a, u); return; }
                     remember(a, u);
                     a.loadOpened(d);
                     Ui.toast(a, "Abierto: " + a.prefs().getString("docName", ""));
@@ -330,9 +330,28 @@ final class Files {
         java.io.File dir;
     }
 
+    /** Por qué falló la última lectura (para mostrarlo y poder copiarlo). */
+    static volatile String lastError;
+
+    /**
+     * Lee un .dmo. Espera a que termine un guardado que esté escribiendo ese archivo (el mismo candado que zip:
+     * antes, abrir el archivo que se estaba guardando lo leía a medias) y, si falla, reintenta un par de veces
+     * (en Windows un archivo recién escrito puede quedar tomado un momento, por ejemplo por el antivirus).
+     */
     static Opened read(Context a, Uri u) {
+        lastError = null;
+        for (int t = 0; t < 3; t++) {
+            Opened o;
+            synchronized (Files.class) { o = readOnce(a, u); }
+            if (o != null) { lastError = null; return o; }
+            try { Thread.sleep(400); } catch (InterruptedException e) { break; }
+        }
+        return null;
+    }
+
+    private static Opened readOnce(Context a, Uri u) {
         try (InputStream raw = a.getContentResolver().openInputStream(u)) {
-            if (raw == null) return null;
+            if (raw == null) { lastError = "no se pudo abrir el archivo para leerlo"; return null; }
             // se lee de corrido (sin cargar el archivo entero): un .dmo con sonidos largos puede pesar mucho
             java.io.BufferedInputStream in = new java.io.BufferedInputStream(raw, 1 << 16);
             in.mark(4);
@@ -370,11 +389,31 @@ final class Files {
                     }
                 }
             }
-            if (doc == null) return null;
+            if (doc == null) { lastError = "el archivo no trae documento.json (¿es un .dmo de DUAL Motion?)"; return null; }
             o.doc = doc;
             return o;
-        } catch (Throwable ignored) { }
+        } catch (Throwable e) {
+            StringBuilder sb = new StringBuilder(e.toString());
+            StackTraceElement[] st = e.getStackTrace();
+            for (int i = 0; i < Math.min(6, st.length); i++) sb.append("\n  en ").append(st[i]);
+            lastError = sb.toString();
+        }
         return null;
+    }
+
+    /** Aviso de que no se pudo abrir, con el motivo y un botón para copiarlo. */
+    static void openFailed(MotionActivity a, Uri u) {
+        final String why = lastError == null ? "motivo desconocido" : lastError;
+        final String name = displayName(a, u);
+        new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle("No se pudo abrir " + name)
+                .setMessage("Motivo: " + why + "\n\nSi el archivo es de DUAL Motion, copia este detalle y mándalo junto con el archivo.")
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Copiar detalle", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("DUAL Motion", "Abrir " + name + ": " + why));
+                    Ui.toast(a, "Detalle copiado");
+                }).show();
     }
 
     private static MDoc parse(InputStream in) throws Exception {

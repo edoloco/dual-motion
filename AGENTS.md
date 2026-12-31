@@ -514,3 +514,9 @@ el código no usa `R`).
   la imagen va por GDI y el compositor de Windows la muestra sincronizada. El MP4 nunca tuvo el problema.
 - La vista previa de la película usa `mFrameMs` (la hora tomada en cada cuadro del reloj), no `movieMs()` en cada
   dibujo: todo lo que se pinta en un mismo cuadro muestra el mismo fotograma.
+
+## Abrir .dmo: motivo visible, sin leer a medias
+- `Files.read` toma el mismo candado que `zip` (Files.class): si el archivo se está guardando, espera y no lo lee
+  a medias. Reintenta 3 veces (400 ms; en Windows un archivo recién escrito puede quedar tomado un momento).
+- Si falla, `Files.lastError` guarda el motivo (excepción y primeras líneas) y `Files.openFailed` lo muestra con
+  "Copiar detalle". Antes todo salía como "no es un archivo de DUAL Motion (o es demasiado grande)".
