@@ -34,14 +34,17 @@ final class Tablet {
     private static final int LC_SIZE = 172, LC_OPTIONS = 40, LC_PKTDATA = 64, LC_PKTMODE = 68, LC_MOVEMASK = 72;
 
     private static volatile boolean running;
-    static volatile String status = "sin iniciar";
+    private static volatile String status = "sin iniciar";
+
+    /** Lo que se sabe de la tableta (se ve en ☰ › Acerca de DUAL Motion). */
+    private static void status(String s) { status = s; System.setProperty("dm.tablet", s); }
 
     /** Arranca la lectura (solo en Windows). Nunca lanza: si algo falla, queda sin presión. */
     static void start(final java.awt.Frame frame) {
-        if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")) { status = "no es Windows"; return; }
+        if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")) { status("no es Windows"); return; }
         Thread t = new Thread(() -> {
             try { run(frame); }
-            catch (Throwable e) { status = "sin WinTab (" + e.getClass().getSimpleName() + ")"; }
+            catch (Throwable e) { status("no encontré el driver con WinTab (" + e.getClass().getSimpleName() + "): el lápiz funciona como mouse, sin presión"); }
         }, "dm-tableta");
         t.setDaemon(true);
         t.start();
@@ -59,7 +62,7 @@ final class Tablet {
         MethodHandle close = L.downcallHandle(wt.find("WTClose").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS));
         MethodHandle findWindow = L.downcallHandle(u32.find("FindWindowW").orElseThrow(), FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
 
-        if ((int) info.invokeExact(0, 0, MemorySegment.NULL) == 0) { status = "WinTab sin tableta"; return; }
+        if ((int) info.invokeExact(0, 0, MemorySegment.NULL) == 0) { status("WinTab sin tableta"); return; }
 
         // la ventana del programa (WinTab la pide como dueña del contexto)
         MemorySegment hwnd = MemorySegment.NULL;
@@ -85,8 +88,8 @@ final class Tablet {
         lc.set(JAVA_INT, LC_PKTMODE, 0);
         lc.set(JAVA_INT, LC_MOVEMASK, PKT);
         MemorySegment ctx = (MemorySegment) open.invokeExact(hwnd, lc, 1);
-        if (ctx.address() == 0) { status = "WinTab no abrió el contexto"; return; }
-        status = "tableta lista (presión hasta " + maxP + ")";
+        if (ctx.address() == 0) { status("WinTab no abrió el contexto"); return; }
+        status("tableta lista (presión hasta " + maxP + ")");
 
         // al volver al programa, el contexto queda arriba (si no, otro programa se queda con la tableta)
         final MemorySegment fctx = ctx;

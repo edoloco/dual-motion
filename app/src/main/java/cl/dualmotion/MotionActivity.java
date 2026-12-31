@@ -3566,7 +3566,10 @@ public final class MotionActivity extends Activity
         try { v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
                 .setTitle("DUAL Motion " + v)
-                .setMessage("Animación en dos pantallas.\nArriba: herramientas y línea de tiempo.\n"
+                .setMessage(desk
+                        ? "Animación al estilo de Flash 8, para Windows.\n\nTableta digitalizadora: "
+                                + System.getProperty("dm.tablet", "sin revisar") + "\n(Con un lápiz que dé presión, el pincel se afina o engruesa.)"
+                        : "Animación en dos pantallas.\nArriba: herramientas y línea de tiempo.\n"
                         + "Abajo: la mesa de trabajo.\n\nPapel de este teléfono: " + roleName())
                 .setPositiveButton("Listo", null).show();
     }
