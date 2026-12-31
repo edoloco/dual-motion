@@ -39,6 +39,17 @@ final class LinkService implements Net.Listener {
     static void detach(Net.Listener l) { if (client == l) client = null; }
     static void send(JSONObject m) { LinkService s = inst; if (s != null && s.net != null) s.net.send(m); }
     static boolean isConnected() { return connected; }
+
+    /** Documentos › DUAL Motion: aquí quedan los proyectos que llegan del teléfono. */
+    static java.io.File projectsDir(android.content.Context c) {
+        String dir = System.getProperty("dm.projects");
+        if (dir != null) return new java.io.File(dir);
+        java.io.File home = new java.io.File(System.getProperty("user.home"));
+        java.io.File docs = new java.io.File(home, "Documents");
+        if (!docs.isDirectory()) docs = new java.io.File(home, "Documentos");
+        if (!docs.isDirectory()) docs = home;
+        return new java.io.File(docs, "DUAL Motion");
+    }
     static boolean connected() { return connected; }
     static int queued() { LinkService s = inst; return s != null && s.net != null ? s.net.queued() : 0; }
     static String peer() { LinkService s = inst; return s != null && s.net != null ? s.net.peer() : null; }

@@ -24,6 +24,8 @@ import java.util.List;
 public final class StageView extends View {
 
     public interface Host {
+        /** La goma del lápiz tocó (true) o se levantó (false): borrador mientras dura. */
+        void penEraser(boolean on);
         MDoc doc();
         State st();
         /** Aplica la orden en el documento y la reenvía al otro teléfono. */
@@ -213,6 +215,18 @@ public final class StageView extends View {
 
     /** Mueve lo seleccionado (flechas del teclado). */
     public void nudge(float dx, float dy) {
+        if (host.st().tool == State.FREE) { // transformación libre: se corre el dibujo entero del clave (su pose)
+            MDoc.Pose p = curPose();
+            if (p == null || !editable()) return;
+            JSONObject o = op("xf");
+            try {
+                o.put("x", (double) (p.tx + dx)); o.put("y", (double) (p.ty + dy)); o.put("sx", (double) p.sx); o.put("sy", (double) p.sy);
+                o.put("r", (double) p.rot); o.put("px", (double) p.px); o.put("py", (double) p.py);
+            } catch (JSONException ignored) { }
+            host.submit(o);
+            invalidate();
+            return;
+        }
         validateSel();
         if (sel.isEmpty() || !editable()) return;
         MDoc.Key k = curKey();
@@ -691,7 +705,8 @@ public final class StageView extends View {
             p.setStrokeWidth(hair);
             c.drawRect(tmp, p);
         }
-        if (temp != null) Render.shape(c, temp, 0, 0, hair);
+        if (temp != null && temp.brush && pts != null && Brush.hasPressure(pts)) drawPressurePreview(c);
+        else if (temp != null) Render.shape(c, temp, 0, 0, hair);
         if (pen != null) {
             MDoc.Shape ps = penShape(false);
             Render.shape(c, ps, 0, 0, hair);
@@ -789,6 +804,16 @@ public final class StageView extends View {
             return true;
         }
         float x = e.getX(), y = e.getY();
+        pressure = pressureOf(e);
+        // la goma del lápiz (tableta o lápiz que la tenga): borra mientras se usa, después vuelve la herramienta
+        if (a == MotionEvent.ACTION_DOWN && e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER && host.st().tool != State.ERASER) {
+            host.penEraser(true);
+            penErasing = true;
+        }
+        if ((a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) && penErasing) {
+            penErasing = false;
+            post(() -> host.penEraser(false));
+        }
         // toques que no son del usuario dibujando (como en DUAL-Draw): la palma o el canto de la mano (toque muy
         // ancho) y los que empiezan pegados al borde (la unión entre los teléfonos, la mano que los sostiene)
         if (a == MotionEvent.ACTION_DOWN) {
@@ -910,7 +935,7 @@ public final class StageView extends View {
             case State.PENCIL: case State.BRUSH:
                 if (!editable()) return;
                 pts = new ArrayList<>();
-                pts.add(new float[]{x, y});
+                pts.add(new float[]{x, y, pressure});
                 temp = new MDoc.Shape();
                 freehandShape();
                 return;
@@ -945,7 +970,7 @@ public final class StageView extends View {
             case State.PENCIL: case State.BRUSH:
                 if (pts == null) return;
                 float[] last = pts.get(pts.size() - 1);
-                if (Math.hypot(x - last[0], y - last[1]) * s >= 2 * dp) { pts.add(new float[]{x, y}); freehandShape(); }
+                if (Math.hypot(x - last[0], y - last[1]) * s >= 2 * dp) { pts.add(new float[]{x, y, pressure}); freehandShape(); }
                 return;
             case State.ERASER:
                 if (blocked) return;
@@ -958,6 +983,30 @@ public final class StageView extends View {
 
     /** Ancho del pincel y del borrador (en unidades del documento). */
     private float brushWidth() { return host.st().width * 3 + 2; }
+
+    /** Presión del lápiz en este toque (0.05 a 1), o -1 si es un dedo o el mouse: entonces el ancho es parejo. */
+    private float pressure = -1;
+    private boolean penErasing;
+
+    private static float pressureOf(MotionEvent e) {
+        int t = e.getToolType(0);
+        if (t != MotionEvent.TOOL_TYPE_STYLUS && t != MotionEvent.TOOL_TYPE_ERASER) return -1;
+        return Math.max(0.05f, Math.min(1f, e.getPressure()));
+    }
+
+    /** Mientras se pinta con presión: el trazo se ve con su ancho de verdad (fino donde se apretó poco). */
+    private void drawPressurePreview(Canvas c) {
+        float w = brushWidth();
+        float[] pr = Brush.pressures(pts);
+        p(Paint.Style.STROKE, temp.stroke, 1);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        for (int i = 0; i < pts.size(); i++) {
+            float[] a = pts.get(Math.max(0, i - 1)), b = pts.get(i);
+            p.setStrokeWidth(Brush.widthAt(w, i == 0 ? pr[0] : (pr[i - 1] + pr[i]) / 2));
+            c.drawLine(a[0], a[1], b[0], b[1], p);
+        }
+        p.setStrokeCap(Paint.Cap.BUTT);
+    }
 
     /** Muestra por dónde pasa el borrador (franja translúcida). */
     private MDoc.Shape eraserPreview() {
@@ -1030,7 +1079,7 @@ public final class StageView extends View {
                 return;
             case State.BRUSH:
                 if (pts != null) {
-                    pts.add(new float[]{x, y});
+                    pts.add(new float[]{x, y, pressure});
                     MDoc.Key bk = curKey();
                     int col = st.fill != 0 ? st.fill : (st.stroke != 0 ? st.stroke : 0xFF000000);
                     Brush.Paint1 r = bk == null ? null : Brush.paint(bk, pts, brushWidth(), col, st.brushMode, pxPerUnit());

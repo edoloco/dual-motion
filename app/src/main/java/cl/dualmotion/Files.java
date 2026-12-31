@@ -231,6 +231,96 @@ final class Files {
         }
     }
 
+    // ---------------------------------------------------------------- para mandar y sincronizar con el PC
+    /** Escribe el proyecto entero en u (otro hilo) y avisa done(true/false) en la pantalla, sin mensajes. */
+    static void writeFile(MotionActivity a, Uri u, java.util.function.Consumer<Boolean> done) {
+        a.withScenes(a.allSceneIds(), false, () -> {
+            final DocIO.Capture cap = DocIO.capture(a.doc(), null);
+            final java.util.List<String[]> parts = parts(a);
+            final String movie = a.movieForSave();
+            final Context app = a.getApplicationContext();
+            final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+            final long seq = a.fileSeq();
+            final boolean own = u.toString().equals(a.prefs().getString("docUri", null));
+            new Thread(() -> {
+                boolean ok;
+                try { zip(app, u, cap, parts, movie); ok = true; } catch (Throwable e) { ok = false; }
+                final boolean r = ok;
+                main.post(() -> {
+                    if (r && own && seq == a.fileSeq()) a.savedToFile();
+                    done.accept(r);
+                });
+            }, "dm-guardar").start();
+        });
+    }
+
+    /**
+     * Huella del CONTENIDO de un .dmo (cada parte por nombre y bytes, en orden; sin las fechas del zip). Volver a
+     * guardar lo mismo da la misma huella: así se sabe si un lado cambió desde la última sincronización.
+     */
+    static String contentHash(Context c, Uri u) {
+        try (InputStream raw = c.getContentResolver().openInputStream(u)) {
+            if (raw == null) return null;
+            java.util.TreeMap<String, byte[]> parts = new java.util.TreeMap<>();
+            try (ZipInputStream z = new ZipInputStream(new java.io.BufferedInputStream(raw, 1 << 16))) {
+                ZipEntry e;
+                byte[] buf = new byte[1 << 16];
+                while ((e = z.getNextEntry()) != null) {
+                    java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-1");
+                    int n;
+                    while ((n = z.read(buf)) > 0) md.update(buf, 0, n);
+                    parts.put(e.getName(), md.digest());
+                }
+            }
+            if (parts.isEmpty()) return null;
+            java.security.MessageDigest all = java.security.MessageDigest.getInstance("SHA-1");
+            for (java.util.Map.Entry<String, byte[]> e : parts.entrySet()) {
+                all.update(e.getKey().getBytes(StandardCharsets.UTF_8));
+                all.update(e.getValue());
+            }
+            StringBuilder sb = new StringBuilder();
+            for (byte b : all.digest()) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Throwable e) { return null; }
+    }
+
+    /** Copia un archivo a u (reemplaza lo que había). */
+    static boolean copyToUri(Context c, java.io.File from, Uri u) {
+        OutputStream os = null;
+        try {
+            try { os = c.getContentResolver().openOutputStream(u, "wt"); }
+            catch (Exception e) { os = c.getContentResolver().openOutputStream(u, "w"); }
+            if (os == null) return false;
+            try (InputStream in = new java.io.FileInputStream(from)) {
+                byte[] buf = new byte[1 << 16];
+                int n;
+                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+            }
+            os.close();
+            return true;
+        } catch (Exception e) {
+            try { if (os != null) os.close(); } catch (Exception ignored) { }
+            return false;
+        }
+    }
+
+    /** Abre un .dmo (otro hilo) y lo deja como el archivo actual; after(true) si quedó abierto. */
+    static void openUri(MotionActivity a, Uri u, java.util.function.Consumer<Boolean> after) {
+        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        final Context app = a.getApplicationContext();
+        new Thread(() -> {
+            Opened d = read(app, u);
+            main.post(() -> {
+                if (a.isFinishing()) return;
+                if (d == null) { after.accept(false); return; }
+                remember(a, u);
+                a.loadOpened(d);
+                a.savedToFile(); // recién abierto: igual al archivo
+                after.accept(true);
+            });
+        }, "dm-abrir").start();
+    }
+
     /** Lee un .dmo (o un JSON suelto, por si acaso); los sonidos que trae quedan en la carpeta de sonidos. */
     /** Lo que trae un .dmo: la escena actual, el índice de la película (o null si es de antes) y la carpeta donde
      *  quedaron los archivos de las otras escenas. */

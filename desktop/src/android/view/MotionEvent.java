@@ -10,10 +10,15 @@ public final class MotionEvent {
     private final float[] xs, ys, rx, ry;
     private final long downTime, eventTime;
     private final int tool;
+    private final float pressure;
 
     public MotionEvent(int action, float[] xs, float[] ys, float[] rx, float[] ry, long downTime, long eventTime, int tool) {
+        this(action, xs, ys, rx, ry, downTime, eventTime, tool, 1);
+    }
+
+    public MotionEvent(int action, float[] xs, float[] ys, float[] rx, float[] ry, long downTime, long eventTime, int tool, float pressure) {
         this.action = action; this.xs = xs; this.ys = ys; this.rx = rx; this.ry = ry;
-        this.downTime = downTime; this.eventTime = eventTime; this.tool = tool;
+        this.downTime = downTime; this.eventTime = eventTime; this.tool = tool; this.pressure = pressure;
     }
     public static MotionEvent obtain(long downTime, long eventTime, int action, float x, float y, int meta) {
         return new MotionEvent(action, new float[]{x}, new float[]{y}, new float[]{x}, new float[]{y}, downTime, eventTime, TOOL_TYPE_MOUSE);
@@ -35,8 +40,8 @@ public final class MotionEvent {
     public int getToolType(int i) { return tool; }
     public float getTouchMajor() { return 1; }
     public float getTouchMajor(int i) { return 1; }
-    public float getPressure() { return 1; }
-    public float getPressure(int i) { return 1; }
+    public float getPressure() { return pressure; }
+    public float getPressure(int i) { return i == 0 ? pressure : 1; }
     public float getSize() { return 0; }
     public int getButtonState() { return 1; }
     public int getHistorySize() { return 0; }

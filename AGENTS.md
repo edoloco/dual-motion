@@ -479,3 +479,31 @@ el código no usa `R`).
 - La forma unida queda arriba (como el trazo nuevo). Otros colores no se tocan ni se cortan.
 - Flechas del teclado con algo seleccionado (`selN > 0`): `cmd("nudge:dx:dy")` → `StageView.nudge` (op `set`).
   1 punto por toque, 10 con Mayús; mantenerla repite. En dos teléfonos viaja como `moCmd` al extendido.
+
+## Enviar al PC / sincronizar (PcSync.java, compartido)
+- Teléfono: ☰ › "Enviar al PC / sincronizar…" (no en el extendido ni en la mesa del PC). Abre SU PROPIA conexión
+  `Net` de cliente (aparte de LinkService; la IP del PC queda en prefs "pcIp") y la cierra al terminar.
+- Sin unir: elegir "Como copia aparte" (con nombre) o "Mantenerlo en los dos y sincronizarlos". Si el proyecto no
+  tenía archivo y se sincroniza, se guarda en `LinkService.projectsDir` (teléfono: archivos de la app › Proyectos).
+- Cada lado guarda, por proyecto unido, la huella del CONTENIDO de su archivo en la última sincronización
+  (`Files.contentHash`: cada parte del zip por nombre y bytes, sin fechas). Así cada lado sabe si cambió.
+  Teléfono: prefs "pcLinks" {docUri: {pid, h}}. PC: prefs "pcLinks" {pid: {path, h, name}}.
+- Mensajes: moPrjHi → moPrjSt → (si hay diferencias el teléfono pregunta cuál queda) moPrjGo dir up|down|none →
+  moPrjF (trozos, `PcSync.sendFile` / `FileXfer.receive`) → moPrjOk.
+- PC: guarda en Documentos › DUAL Motion (`-Ddm.projects=` para pruebas) y lo abre. Antes de abrir otro, lo que
+  tenía abierto queda guardado (en su archivo, o como "Sin guardar fecha.dmo"). Un teléfono que viene a mandar
+  (`syncPeer`) no se toma como mesa (no recibe moFull ni avisos de mesa).
+- Prueba en un solo PC: dos programas, uno con `-Ddm.phone=true` (hace de teléfono) y prefs pcIp=127.0.0.1.
+
+## Tabletas digitalizadoras y presión
+- Pincel con presión: cada punto lleva {x, y, presión}; presión = -1 con dedo o mouse (ancho parejo).
+  `Brush.pressureMask` dibuja cada tramo con `widthAt(ancho, presión)` (15 % a 100 %), presión suavizada
+  (`pressures`). La vista previa mientras se pinta también (`StageView.drawPressurePreview`).
+- Goma del lápiz (TOOL_TYPE_ERASER): borrador mientras dura el trazo (`Host.penEraser`), luego vuelve la herramienta.
+- Android: los lápices (S-Pen, USB) ya dan TOOL_TYPE_STYLUS y getPressure.
+- Windows: `desktop/.../Tablet.java` lee WinTab (wintab32.dll del driver: Wacom, Huion, XP-Pen, Gaomon…) con la
+  API de funciones nativas de Java 21 (preview: build con `--release 21 --enable-preview`, jpackage con
+  `--enable-preview --enable-native-access=ALL-UNNAMED`). Contexto del sistema sin mensajes: el lápiz sigue
+  moviendo el cursor; se leen los paquetes (status, cursor, buttons, pressure) cada 4 ms → `android.view.Pen`, y
+  `View.touch` arma el MotionEvent con esa presión y tipo. Goma = TPS_INVERT. Sin WinTab: el lápiz es un mouse.
+  Se arranca por reflexión desde DesktopMain (si falla, nada se rompe).

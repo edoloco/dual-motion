@@ -57,7 +57,7 @@ public final class DesktopMain {
         Toast.sink = DesktopMain::toast;
         Activity.intents = new Intents();
         Activity.onFinished = () -> System.exit(0);
-        MotionActivity.desk = true;
+        MotionActivity.desk = !Boolean.getBoolean("dm.phone"); // dm.phone: solo para probar el lado del teléfono en el PC
 
         Intent i = new Intent();
         i.putExtra("role", MotionActivity.SOLO);
@@ -70,6 +70,9 @@ public final class DesktopMain {
             a.setFrameIcon(icons);
         } catch (Throwable ignored) { }
         a.frame().setExtendedState(java.awt.Frame.MAXIMIZED_BOTH);
+        // tableta digitalizadora (presión y goma) por WinTab; por reflexión: si Java no trae lo necesario, se sigue sin ella
+        try { Class.forName("cl.dualmotion.Tablet").getDeclaredMethod("start", java.awt.Frame.class).invoke(null, a.frame()); }
+        catch (Throwable ignored) { }
         // abrir un .dmo con doble clic (o arrastrándolo al programa)
         if (args.length > 0 && new File(args[0]).isFile())
             SwingUtilities.invokeLater(() -> a.deliverResult(Files.REQ_OPEN, Activity.RESULT_OK, new Intent().setData(Uri.fromFile(new File(args[0])))));

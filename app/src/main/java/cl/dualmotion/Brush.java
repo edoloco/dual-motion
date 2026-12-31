@@ -63,6 +63,54 @@ final class Brush {
         return Render.path(s);
     }
 
+    // ---------------------------------------------------------------- presión del lápiz
+    /** ¿Los puntos traen presión de un lápiz? (tercer valor ≥ 0; con el dedo o el mouse viene -1) */
+    static boolean hasPressure(ArrayList<float[]> pts) {
+        for (float[] p : pts) if (p.length > 2 && p[2] >= 0) return true;
+        return false;
+    }
+
+    /** Presión de cada punto, suavizada con los vecinos (el lápiz tiembla un poco). */
+    static float[] pressures(ArrayList<float[]> pts) {
+        int n = pts.size();
+        float[] raw = new float[n], o = new float[n];
+        for (int i = 0; i < n; i++) { float[] p = pts.get(i); raw[i] = p.length > 2 && p[2] >= 0 ? p[2] : 1; }
+        for (int i = 0; i < n; i++) {
+            float s = 0, w = 0;
+            for (int j = Math.max(0, i - 2); j <= Math.min(n - 1, i + 2); j++) { float k = j == i ? 2 : 1; s += raw[j] * k; w += k; }
+            o[i] = s / w;
+        }
+        return o;
+    }
+
+    /** Ancho del pincel con esa presión: apenas apoyado es fino (15 %), apretado es el ancho elegido. */
+    static float widthAt(float width, float pressure) { return Math.max(1, width * (0.15f + 0.85f * pressure)); }
+
+    /** La máscara de un trazo con presión: cada tramo con su ancho. */
+    private static boolean[] pressureMask(Grid g, ArrayList<float[]> pts, float width) {
+        Bitmap bm = Bitmap.createBitmap(g.W, g.H, Bitmap.Config.ALPHA_8);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(0xFF000000);
+        android.graphics.Canvas c = g.canvas(bm);
+        float[] pr = pressures(pts);
+        if (pts.size() == 1) {
+            p.setStyle(Paint.Style.FILL);
+            c.drawCircle(pts.get(0)[0], pts.get(0)[1], widthAt(width, pr[0]) / 2, p);
+        }
+        for (int i = 1; i < pts.size(); i++) {
+            float[] a = pts.get(i - 1), b = pts.get(i);
+            p.setStrokeWidth(widthAt(width, (pr[i - 1] + pr[i]) / 2));
+            c.drawLine(a[0], a[1], b[0], b[1], p);
+        }
+        return g.read(bm);
+    }
+
+    private static boolean[] strokeMask(Grid g, Path path, ArrayList<float[]> pts, float width) {
+        return hasPressure(pts) ? pressureMask(g, pts, width) : strokeMask(g, path, width);
+    }
+
     private static boolean[] strokeMask(Grid g, Path path, float width) {
         Bitmap bm = Bitmap.createBitmap(g.W, g.H, Bitmap.Config.ALPHA_8);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -170,7 +218,7 @@ final class Brush {
         path.computeBounds(area, true);
         area.inset(-width / 2 - 3, -width / 2 - 3);
         Grid g = new Grid(area, Math.max(2, pxPerUnit * 2f));
-        boolean[] m = strokeMask(g, path, width);
+        boolean[] m = strokeMask(g, path, pts, width);
         int inside = -1;
         if (mode == INSIDE) { // solo dentro del relleno donde empezó el trazo
             float[] p0 = pts.get(0);
@@ -193,7 +241,7 @@ final class Brush {
                 for (int i : cand) all.union(Render.bounds(k.shapes.get(i)));
                 all.inset(-3, -3);
                 Grid g2 = new Grid(all, Math.max(2, pxPerUnit * 2f));
-                boolean[] m2 = strokeMask(g2, path, width);
+                boolean[] m2 = strokeMask(g2, path, pts, width);
                 boolean[] near = grow(m2, g2.W, g2.H); // "tocarse" = encimarse o quedar pegados
                 for (int i : cand) {
                     boolean[] f = fillMask(g2, k.shapes.get(i));

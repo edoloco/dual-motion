@@ -351,7 +351,10 @@ public class View {
         for (int i = 0; i < n; i++) { xs[i] = xy[i * 2]; ys[i] = xy[i * 2 + 1]; rx[i] = xs[i] + o.x; ry[i] = ys[i] + o.y; }
         long now = System.currentTimeMillis();
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) downAt = now;
-        dispatchTouch(new MotionEvent(action, xs, ys, rx, ry, downAt, now, MotionEvent.TOOL_TYPE_MOUSE));
+        // con un dedo y el lápiz de la tableta cerca: es el lápiz, con su presión (Pen, lo llena Tablet)
+        int tool = n == 1 ? Pen.tool() : MotionEvent.TOOL_TYPE_MOUSE;
+        float pr = n == 1 ? Pen.pressure() : 1;
+        dispatchTouch(new MotionEvent(action, xs, ys, rx, ry, downAt, now, tool, pr));
     }
     private long downAt;
 

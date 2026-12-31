@@ -325,7 +325,7 @@ public final class MotionActivity extends Activity
             return true;
         }
         // flechas con algo seleccionado: lo mueven 1 punto (con Mayús, 10). Al mantenerla se repite.
-        if (!typing && role != null && !isMesa() && selN > 0 && e.getAction() == android.view.KeyEvent.ACTION_DOWN
+        if (!typing && role != null && !isMesa() && (selN > 0 || st.tool == State.FREE) && e.getAction() == android.view.KeyEvent.ACTION_DOWN
                 && k >= android.view.KeyEvent.KEYCODE_DPAD_UP && k <= android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
             int d = e.isShiftPressed() ? 10 : 1;
             int dx = k == android.view.KeyEvent.KEYCODE_DPAD_LEFT ? -d : k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ? d : 0;
@@ -413,7 +413,7 @@ public final class MotionActivity extends Activity
                 | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
-    private int dp(float v) { return Ui.dp(this, v); }
+    int dp(float v) { return Ui.dp(this, v); }
 
     // ================================================================ elegir el papel de este teléfono
     private void chooseRole() {
@@ -1866,8 +1866,15 @@ public final class MotionActivity extends Activity
     @Override public void onState(boolean on, String info) {
         connected = on;
         if (desk && isSolo()) { // PC: se conectó (o se fue) un teléfono como mesa
-            if (on) { deskSync(); Ui.toast(this, "Teléfono conectado como mesa: dibuja en él"); }
-            else Ui.toast(this, "El teléfono se desconectó (puedes seguir aquí)");
+            // se espera un poco: si el teléfono solo viene a mandar un proyecto, no es una mesa
+            if (on) ui.postDelayed(() -> {
+                if (connected && !syncPeer) { deskSync(); Ui.toast(this, "Teléfono conectado como mesa: dibuja en él"); }
+            }, 1200);
+            else {
+                if (!syncPeer) Ui.toast(this, "El teléfono se desconectó (puedes seguir aquí)");
+                syncPeer = false;
+                pcSync.reset();
+            }
         } else if (isMesa()) {
             Ui.toast(this, on ? "Conectado con DUAL Motion en el PC" : "Buscando DUAL Motion en el PC…");
         }
@@ -1888,6 +1895,11 @@ public final class MotionActivity extends Activity
     }
 
     @Override public void onMessage(JSONObject m) {
+        if (desk && m.optString("t").startsWith("moPrj")) { // un teléfono manda o sincroniza un proyecto
+            if ("moPrjHi".equals(m.optString("t"))) syncPeer = true;
+            pcSync.onMessage(m);
+            return;
+        }
         switch (m.optString("t")) {
             // ---- llegan al principal
             case "mo":
@@ -2006,9 +2018,23 @@ public final class MotionActivity extends Activity
         }
     }
 
+    /** PC: lo que llega de un teléfono que manda o sincroniza un proyecto. */
+    private final PcSync.Pc pcSync = new PcSync.Pc(this);
+    /** PC: el teléfono conectado vino a mandar un proyecto (no es una mesa). */
+    private boolean syncPeer;
+
+    boolean fileDirtyNow() { return fileDirty; }
+
+    /** Hay algo hecho (dibujos, sonidos o varias escenas): no se puede tirar sin guardar. */
+    boolean hasContent() {
+        if (movie.scenes.size() > 1 || !doc.sounds.isEmpty() || !doc.images.isEmpty()) return true;
+        for (MDoc.Layer L : doc.layers) for (MDoc.Key k : L.keys.values()) if (!k.shapes.isEmpty()) return true;
+        return !doc.symbols.isEmpty();
+    }
+
     /** PC: le manda a la mesa del teléfono el documento entero y el estado (al conectarse o al cambiar de escena). */
     private void deskSync() {
-        if (!desk || !isSolo() || !connected) return;
+        if (!desk || !isSolo() || !connected || syncPeer) return;
         JSONObject m = new JSONObject();
         try { m.put("t", "moFull"); m.put("doc", doc.toJson()); } catch (JSONException ignored) { }
         sendRaw(m);
@@ -3167,6 +3193,19 @@ public final class MotionActivity extends Activity
     }
 
     @Override public void renameLayer(int layer) { rename(layer); }
+
+    /** Herramienta que había antes de usar la goma del lápiz (-1 = no se está usando). */
+    private int penTool = -1;
+
+    @Override public void penEraser(boolean on) {
+        if (on) {
+            if (penTool < 0) { penTool = st.tool; setTool(State.ERASER); }
+        } else if (penTool >= 0) {
+            int back = penTool;
+            penTool = -1;
+            if (st.tool == State.ERASER) setTool(back);
+        }
+    }
     @Override public void keyTapped(int layer, int frame) {
         // como en Flash: elegir el fotograma selecciona su contenido (con la flecha, para verlo y moverlo o borrarlo)
         if (st.tool != State.SEL && st.tool != State.SUB && st.tool != State.FREE) setTool(State.SEL);
@@ -3439,10 +3478,10 @@ public final class MotionActivity extends Activity
                 "Sonido al mover la aguja: " + (prefs.getBoolean("scrub", true) ? "sí ✓" : "no"),
                 "Guardar solo en el archivo .dmo: " + (autoFile() ? "sí ✓" : "no"),
                 "Escenas de la película…", "Exportar este fotograma como imagen (PNG)…",
-                "Biblioteca (símbolos, imágenes y sonidos)…", "Grabar voz…"};
+                "Biblioteca (símbolos, imágenes y sonidos)…", "Grabar voz…", "Enviar al PC / sincronizar…"};
         // en el PC no hay papel de teléfono ni mesa aparte que traer o dar permisos: esas opciones no se muestran
         final java.util.List<Integer> shown = new java.util.ArrayList<>();
-        for (int i = 0; i < items.length; i++) if (!(desk && (i == 5 || i == 7 || i == 13))) shown.add(i);
+        for (int i = 0; i < items.length; i++) if (!(desk && (i == 5 || i == 7 || i == 13 || i == 20)) && !(i == 20 && isEdit())) shown.add(i);
         String[] vis = new String[shown.size()];
         for (int i = 0; i < vis.length; i++) vis[i] = items[shown.get(i)];
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
@@ -3487,6 +3526,7 @@ public final class MotionActivity extends Activity
                         case 17: exportPngDialog(st.rootFrame()); break;
                         case 18: openLibrary(); break;
                         case 19: recordVoice(); break;
+                        case 20: new PcSync.Phone(this).start(); break;
                         case 15: {
                             boolean on = !autoFile();
                             prefs.edit().putBoolean("autoFile", on).apply();

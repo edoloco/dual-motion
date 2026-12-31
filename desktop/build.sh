@@ -3,12 +3,12 @@
 # comparte tal cual. Deja desktop/build/jar/dualmotion.jar (ejecutable con: java -jar dualmotion.jar).
 set -e
 cd "$(dirname "$0")/.."
-SHARED="MDoc DocIO State GifReader Render Fill Brush Movie StageView TimelineView PlayerBar ColorMixer FileXfer Images Sounds Net Ui Files Crash MotionActivity"
+SHARED="PcSync MDoc DocIO State GifReader Render Fill Brush Movie StageView TimelineView PlayerBar ColorMixer FileXfer Images Sounds Net Ui Files Crash MotionActivity"
 rm -rf desktop/build
 mkdir -p desktop/build/classes desktop/build/jar
 FILES=$(find desktop/src -name '*.java' | sort)
 for f in $SHARED; do FILES="$FILES app/src/main/java/cl/dualmotion/$f.java"; done
-javac -encoding UTF-8 -nowarn --release 17 -d desktop/build/classes $FILES
+javac -encoding UTF-8 -nowarn --release 21 --enable-preview -d desktop/build/classes $FILES
 printf "Main-Class: cl.dualmotion.DesktopMain\n" > desktop/build/manifest.txt
 jar cfm desktop/build/jar/dualmotion.jar desktop/build/manifest.txt -C desktop/build/classes .
 # ícono de Windows

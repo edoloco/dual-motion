@@ -55,6 +55,12 @@ public final class LinkService extends Service implements Net.Listener {
 
     static boolean isConnected() { return connected; }
 
+    /** Donde quedan los proyectos que se sincronizan con el PC y no tenían archivo. */
+    static java.io.File projectsDir(android.content.Context c) {
+        java.io.File d = c.getExternalFilesDir("Proyectos");
+        return d != null ? d : new java.io.File(c.getFilesDir(), "Proyectos");
+    }
+
     static int queued() { LinkService s = inst; return s != null && s.net != null ? s.net.queued() : 0; }
 
     static String peer() { LinkService s = inst; return s != null && s.net != null ? s.net.peer() : null; }
