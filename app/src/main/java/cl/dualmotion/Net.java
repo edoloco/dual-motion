@@ -31,6 +31,9 @@ import java.util.concurrent.Executors;
  * El extendido (dueño del documento) espera conexiones y se anuncia por difusión UDP cada 2 s;
  * el principal escucha el anuncio y se conecta. También se puede escribir la IP a mano.
  * Todo lo que se envía sale por UNA sola fila, en orden.
+ * Windows bloquea lo que entra en redes "públicas" (así clasifica la zona WiFi de un teléfono): no le llega ni la
+ * conexión. Por eso el PC además llama (callTo) al teléfono que le da internet, y el teléfono que busca al PC espera
+ * esa llamada en un puerto aparte (callable, CALL), para no mezclarla con la conexión entre dos teléfonos.
  * Puertos propios (47830/47831) para no chocar con ChronOS (47820/47821).
  */
 public final class Net {
@@ -39,8 +42,13 @@ public final class Net {
         void onState(boolean connected, String info);
     }
 
-    public static final int PORT = 47830, BEACON = 47831;
+    public static final int PORT = 47830, BEACON = 47831, CALL = 47834;
     private static final String HELLO = "DUALMOTION";
+
+    /** PC: a quién llamar sin esperar que se conecten (las puertas de enlace). En los teléfonos es null. */
+    static volatile java.util.function.Supplier<java.util.List<String>> callTo;
+    /** Teléfono que busca a un PC (mesa o "Enviar al PC"): también espera su llamada. Se pone antes de startClient. */
+    volatile boolean callable;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService out = Executors.newSingleThreadExecutor();
@@ -79,6 +87,7 @@ public final class Net {
         state(false, "Esperando al principal…");
         new Thread(this::acceptLoop, "dm-accept").start();
         new Thread(this::beaconLoop, "dm-beacon").start();
+        if (callTo != null) new Thread(this::retryLoop, "dm-retry").start();
         main.postDelayed(beat, 3000);
     }
 
@@ -90,6 +99,7 @@ public final class Net {
         state(false, "Buscando el extendido…");
         new Thread(this::listenBeacon, "dm-listen").start();
         new Thread(this::retryLoop, "dm-retry").start();
+        if (callable) new Thread(this::acceptLoop, "dm-accept").start();
         main.postDelayed(beat, 3000);
     }
 
@@ -154,15 +164,16 @@ public final class Net {
         try {
             ServerSocket ss = new ServerSocket();
             ss.setReuseAddress(true);
-            ss.bind(new InetSocketAddress(PORT));
+            ss.bind(new InetSocketAddress(host ? PORT : CALL));
             server = ss;
             while (running) {
                 Socket s = ss.accept();
+                if (!host && sock != null) { s.close(); continue; } // ya está conectado: se queda con la que tiene
                 closeSock(); // una conexión nueva reemplaza a la anterior
                 attach(s);
             }
         } catch (Exception e) {
-            if (running) main.postDelayed(() -> { if (running && host) new Thread(this::acceptLoop).start(); }, 2000);
+            if (running) main.postDelayed(() -> { if (running) new Thread(this::acceptLoop).start(); }, 2000);
         }
     }
 
@@ -212,12 +223,14 @@ public final class Net {
         } catch (Exception ignored) { }
     }
 
-    /** Si el anuncio no llega (algunas redes lo bloquean), prueba con la última IP conocida. */
+    /** Si el anuncio no llega (algunas redes lo bloquean), prueba con la última IP conocida y, en el PC, con callTo. */
     private void retryLoop() {
         while (running) {
             String ip = manualIp;
             if (sock == null && !connecting && ip != null && !ip.isEmpty()) connect(ip);
-            try { Thread.sleep(5000); } catch (InterruptedException e) { return; }
+            java.util.function.Supplier<java.util.List<String>> more = callTo;
+            if (sock == null && more != null) for (String g : more.get()) if (!g.equals(ip)) connect(g);
+            try { Thread.sleep(more != null ? 2500 : 5000); } catch (InterruptedException e) { return; }
         }
     }
 
@@ -226,7 +239,8 @@ public final class Net {
         connecting = true;
         try {
             Socket s = new Socket();
-            s.connect(new InetSocketAddress(ip, PORT), 3000);
+            s.connect(new InetSocketAddress(ip, host ? CALL : PORT), 3000);
+            if (!running || host && sock != null) { s.close(); return; } // mientras tanto entró una conexión
             manualIp = ip;
             attach(s);
         } catch (Exception ignored) {

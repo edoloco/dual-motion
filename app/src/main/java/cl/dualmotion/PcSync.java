@@ -170,8 +170,9 @@ final class PcSync {
                 send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "mesa", true));
                 return;
             }
-            setMsg("Buscando DUAL Motion en el PC…\n(el PC y el teléfono en el mismo WiFi)");
+            setMsg("Buscando DUAL Motion en el PC…\n(en el mismo WiFi, o el PC en la zona WiFi del teléfono)");
             net = new Net(a, this);
+            net.callable = true;
             net.startClient(a.prefs().getString("pcIp", null));
             main.postDelayed(() -> { if (!busy && !done) askIp(); }, 12000);
         }

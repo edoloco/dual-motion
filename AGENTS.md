@@ -53,6 +53,8 @@ vacío.
 - `TimelineView` — línea de tiempo dibujada a mano (nombres con ojo/candado/contorno, grilla, cabezal rojo).
 - `State` — herramienta, colores, grosor, capa y fotograma actuales, papel cebolla (lo decide el principal).
 - `Net` — conexión TCP por WiFi (puerto 47830) con anuncio UDP (47831); una sola fila de envío; latido cada 3 s.
+  Con el PC en la zona WiFi del teléfono, el firewall de Windows bloquea lo que entra: ahí **llama el PC** (`Gateways` →
+  `Net.callTo`) al puerto 47834 del teléfono, que solo lo abre si busca a un PC (`Net.callable`: mesa y `PcSync`).
 - `LinkService` — servicio en primer plano (tipo connectedDevice) dueño de `Net`, para que la conexión siga viva
   con la pantalla en segundo plano. Atiende él mismo `moShow` (extendido: trae la mesa al frente), `moUpdate`,
   `moSnd`/`moSndReq`; lo demás va a la pantalla abierta (`attach`). `startOrNotify`: abre una pantalla desde

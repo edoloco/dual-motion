@@ -25,6 +25,7 @@ final class LinkService implements Net.Listener {
         if (s.net != null && role.equals(s.role)) return;
         if (s.net != null) s.net.stop();
         s.role = role;
+        Net.callTo = Gateways::list; // el PC llama (el firewall de Windows bloquea lo que entra)
         s.net = new Net(s.ctx, s);
         if (MotionActivity.EDIT.equals(role) || MotionActivity.SOLO.equals(role)) s.net.startHost();
         else s.net.startClient(c.getSharedPreferences("dm", Context.MODE_PRIVATE).getString("ip", null));

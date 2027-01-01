@@ -99,7 +99,7 @@ public final class LinkService extends Service implements Net.Listener {
             role = r;
             net = new Net(this, this);
             if (MotionActivity.EDIT.equals(r)) net.startHost();
-            else net.startClient(getSharedPreferences("dm", MODE_PRIVATE).getString("ip", null));
+            else { net.callable = MotionActivity.MESA.equals(r); net.startClient(getSharedPreferences("dm", MODE_PRIVATE).getString("ip", null)); }
         }
         return START_STICKY;
     }
