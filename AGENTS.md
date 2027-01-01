@@ -149,6 +149,9 @@ símbolos), Bote de tinta, Cuentagotas, Borrador (borra formas enteras), Mano.
 - Paleta del panel (`Palette`): 14 colores editables + una fila de 7 "Mis colores" (casillas "+" vacías). Tocar =
   usar; mantener = editar / quitar / volver al original. Se guarda en el teléfono (pref `palette`).
 
+- Cuentagotas (`State.pick`): de una forma sin línea visible (los rellenos del cubo y del pincel llevan trazo 0 y
+  grosor 0) toma solo el relleno; el color y el grosor de la línea quedan como estaban. `State.width` nunca es 0.
+
 ## Imágenes
 
 - Se eligen SIEMPRE en el principal (botón 🖼 de la barra de abajo o ☰ › Importar imagen; en el extendido solo

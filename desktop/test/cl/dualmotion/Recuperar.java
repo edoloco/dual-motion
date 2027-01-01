@@ -153,6 +153,33 @@ public final class Recuperar {
                 check(stageField("sel").toString().equals("[3]"), "el cuadro derecho elige solo lo que toca (eligió " + stageField("sel") + ")");
                 halt();
                 break;
+            case "pluma": // el cuentagotas sobre un relleno sin línea no deja la pluma dibujando invisible
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "new"));
+                    MDoc.Shape r = new MDoc.Shape(); // como los que deja el cubo: sin línea y con grosor 0
+                    r.n = new float[]{100, 100, 100, 100, 100, 100, 200, 100, 200, 100, 200, 100, 200, 200, 200, 200, 200, 200, 100, 200, 100, 200, 100, 200};
+                    r.closed = true; r.fill = 0xFFFFD2AD; r.stroke = 0; r.width = 0;
+                    a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", r.toJson()));
+                    a.st().stroke = 0xFFE53935; a.st().width = 5;
+                    call("setTool", State.DROPPER);
+                });
+                touch(MotionEvent.ACTION_DOWN, 150, 150);
+                touch(MotionEvent.ACTION_UP, 150, 150);
+                System.out.println("  tras el cuentagotas: línea " + Integer.toHexString(a.st().stroke) + ", grosor " + a.st().width);
+                check(a.st().fill == 0xFFFFD2AD, "toma el color del relleno");
+                check(a.st().stroke == 0xFFE53935 && a.st().width == 5, "y no toca el color ni el grosor de la línea");
+                ui(() -> { call("setTool", State.PEN); call("setColor", false, 0xFF000000); });
+                for (float[] q : new float[][]{{300, 100}, {400, 180}}) {
+                    touch(MotionEvent.ACTION_DOWN, q[0], q[1]);
+                    touch(MotionEvent.ACTION_UP, q[0], q[1]);
+                }
+                ui(() -> ((StageView) field("stage")).toolChanged()); // termina el trazo
+                MDoc.Shape l = a.doc().layers.get(0).keys.get(0).shapes.get(1);
+                check(l.stroke == 0xFF000000 && l.width == 5, "la pluma deja una línea negra que se ve");
+                ui(() -> { a.prefs().edit().putFloat("sw", 0).apply(); call("restoreState"); });
+                check(a.st().width > 0, "un grosor 0 guardado por una versión anterior se repara al abrir");
+                halt();
+                break;
         }
     }
 }
