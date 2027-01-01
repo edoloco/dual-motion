@@ -81,6 +81,17 @@ public final class State {
         outer.clear();
     }
 
+    /**
+     * Colores tomados con el cuentagotas. Los rellenos del cubo y del pincel no tienen línea (trazo 0, grosor 0): de
+     * ellos se toma solo el relleno, para que la pluma y las demás no queden dibujando líneas invisibles.
+     */
+    public void pick(int stroke, int fill, float width) {
+        this.fill = fill;
+        if (width <= 0) return;
+        this.width = width;
+        if (stroke != 0) this.stroke = stroke;
+    }
+
     public JSONObject toJson() {
         JSONObject o = new JSONObject();
         try {
@@ -103,7 +114,8 @@ public final class State {
         tool = o.optInt("tool", tool);
         stroke = o.optInt("sc", stroke);
         fill = o.optInt("fc", fill);
-        width = (float) o.optDouble("sw", width);
+        float w = (float) o.optDouble("sw", width);
+        if (w > 0) width = w; // una versión anterior podía mandar 0
         layer = o.optInt("l", layer);
         frame = o.optInt("f", frame);
         onion = o.optBoolean("on", onion);

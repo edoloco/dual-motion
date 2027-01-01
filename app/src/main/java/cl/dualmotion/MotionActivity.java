@@ -1988,9 +1988,7 @@ public final class MotionActivity extends Activity
                 if (isEdit() && visible) moveTaskToBack(true);
                 break;
             case "moPick":
-                st.stroke = m.optInt("sc", st.stroke);
-                st.fill = m.optInt("fc", st.fill);
-                st.width = (float) m.optDouble("sw", st.width);
+                st.pick(m.optInt("sc", st.stroke), m.optInt("fc", st.fill), (float) m.optDouble("sw", st.width));
                 refreshProps();
                 if (desk) stateChanged(null); // la mesa del teléfono también ve los colores nuevos
                 break;
@@ -2892,8 +2890,8 @@ public final class MotionActivity extends Activity
     @Override public boolean playing() { return playing; }
 
     @Override public void picked(int stroke, int fill, float width) {
-        st.stroke = stroke; st.fill = fill; st.width = width;
-        if (isEdit() || isMesa()) send("moPick", "sc", stroke, "fc", fill, "sw", (double) width);
+        st.pick(stroke, fill, width);
+        if (isEdit() || isMesa()) send("moPick", "sc", st.stroke, "fc", st.fill, "sw", (double) st.width);
         Ui.toast(this, "Colores tomados");
         refreshProps();
     }
@@ -5556,7 +5554,8 @@ public final class MotionActivity extends Activity
         st.tool = prefs.getInt("tool", st.tool);
         st.stroke = prefs.getInt("sc", st.stroke);
         st.fill = prefs.getInt("fc", st.fill);
-        st.width = prefs.getFloat("sw", st.width);
+        float sw = prefs.getFloat("sw", st.width);
+        if (sw > 0) st.width = sw; // una versión anterior podía dejar guardado 0
         st.onion = prefs.getBoolean("onion", false);
         st.tol = prefs.getInt("fillTol", 40);
         st.gap = prefs.getInt("fillGap", 2);
