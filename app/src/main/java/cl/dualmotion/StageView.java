@@ -423,6 +423,7 @@ public final class StageView extends View {
             c.translate(tx, ty);
             c.scale(s, s);
             drawOverlayPart(c, d, st, hair);
+            drawSelection(c, st, hair);
             c.restore();
             drawChips(c, false);
             return;
@@ -475,6 +476,7 @@ public final class StageView extends View {
             c.drawLine(0, -8 * dp * hair, 0, 8 * dp * hair, p);
             c.restore();
         }
+        if (!playing) drawSelection(c, st, hair);
         c.restore();
 
         drawChips(c, playing);
@@ -693,34 +695,9 @@ public final class StageView extends View {
 
     private void drawOverlay(Canvas c, MDoc d, State st, float hair) {
         MDoc.Key k = curKey();
-        // selección: rectángulo punteado azul alrededor de cada forma
-        if (k != null && (st.tool == State.SEL || st.tool == State.SUB)) {
-            p.setStyle(Paint.Style.STROKE);
-            p.setColor(Ui.BLUE);
-            p.setStrokeWidth(1.5f * hair);
-            p.setPathEffect(new DashPathEffect(new float[]{5 * hair, 4 * hair}, 0));
-            for (int i : sel) {
-                if (i >= k.shapes.size()) continue;
-                tmp.set(Render.bounds(i == subIdx && subCopy != null ? subCopy : k.shapes.get(i)));
-                if (moving) tmp.offset(mdx, mdy);
-                tmp.inset(-3 * hair, -3 * hair);
-                c.drawRect(tmp, p);
-            }
-            p.setPathEffect(null);
-            if (st.tool == State.SUB) for (int i : sel) {
-                if (i >= k.shapes.size() || k.shapes.get(i).isObj()) continue;
-                drawNodes(c, i == subIdx && subCopy != null ? subCopy : k.shapes.get(i), hair, -1);
-            }
-        }
-        if (marquee) {
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(0x222F7BE0);
-            tmp.set(Math.min(sx, cx), Math.min(sy, cy), Math.max(sx, cx), Math.max(sy, cy));
-            c.drawRect(tmp, p);
-            p.setStyle(Paint.Style.STROKE);
-            p.setColor(Ui.BLUE);
-            p.setStrokeWidth(hair);
-            c.drawRect(tmp, p);
+        if (k != null && st.tool == State.SUB) for (int i : sel) {
+            if (i >= k.shapes.size() || k.shapes.get(i).isObj()) continue;
+            drawNodes(c, i == subIdx && subCopy != null ? subCopy : k.shapes.get(i), hair, -1);
         }
         if (temp != null && temp.brush && pts != null && Brush.hasPressure(pts)) drawPressurePreview(c);
         else if (temp != null) Render.shape(c, temp, 0, 0, hair);
@@ -729,6 +706,54 @@ public final class StageView extends View {
             Render.shape(c, ps, 0, 0, hair);
             drawNodes(c, ps, hair, 0);
         }
+    }
+
+    /** Coordenadas propias de la capa actual → escena (su pose y, dentro de un símbolo, la de sus instancias). */
+    private Matrix toScene(MDoc.Pose cp, Matrix out) {
+        out.reset();
+        if (cp != null) Render.matrix(cp, out);
+        out.postConcat(base(mtx2));
+        return out;
+    }
+
+    /**
+     * Los cuadros de la selección: el punteado de lo elegido y el que se arrastra para elegir. Van en coordenadas de
+     * la escena, para que queden derechos aunque el clave esté girado con Transformación libre.
+     */
+    private void drawSelection(Canvas c, State st, float hair) {
+        MDoc.Key k = curKey();
+        if (k != null && !sel.isEmpty() && (st.tool == State.SEL || st.tool == State.SUB)) {
+            MDoc.Pose cp = curPose();
+            Matrix m = toScene(cp, new Matrix());
+            if (moving) m.preTranslate(mdx, mdy);
+            if (cp != null) Render.at(cp.frame - cp.keyFrame);
+            p.setStyle(Paint.Style.STROKE);
+            p.setColor(Ui.BLUE);
+            p.setStrokeWidth(1.5f * hair);
+            p.setPathEffect(new DashPathEffect(new float[]{5 * hair, 4 * hair}, 0));
+            for (int i : sel) {
+                if (i >= k.shapes.size()) continue;
+                RectF b = Render.boundsIn(i == subIdx && subCopy != null ? subCopy : k.shapes.get(i), m);
+                b.inset(-3 * hair, -3 * hair);
+                c.drawRect(b, p);
+            }
+            p.setPathEffect(null);
+        }
+        if (marquee) {
+            RectF r = marqueeRect();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0x222F7BE0);
+            c.drawRect(r, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setColor(Ui.BLUE);
+            p.setStrokeWidth(hair);
+            c.drawRect(r, p);
+        }
+    }
+
+    /** El cuadro que se arrastra para elegir, en la escena. */
+    private RectF marqueeRect() {
+        return new RectF(Math.min(mqx0, mqx), Math.min(mqy0, mqy), Math.max(mqx0, mqx), Math.max(mqy0, mqy));
     }
 
     private void drawNodes(Canvas c, MDoc.Shape sh, float hair, int highlight) {
@@ -795,6 +820,7 @@ public final class StageView extends View {
     private boolean pinching, gesture, blocked;
     private float pd0, ps0, pmx, pmy, pdocX, pdocY;
     private float sx, sy, cx, cy;          // inicio y punto actual (documento)
+    private float mqx0, mqy0, mqx, mqy;    // inicio y punto actual del cuadro de selección (escena)
     private float lsx, lsy;                // último punto en pantalla (mano)
     private boolean moving, marquee, dragged;
     private float mdx, mdy;
@@ -843,7 +869,9 @@ public final class StageView extends View {
             if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) ghost = false;
             return true;
         }
+        mqx = dx(x); mqy = dy(y);
         if (a == MotionEvent.ACTION_DOWN) {
+            mqx0 = mqx; mqy0 = mqy;
             if (chipMenu.contains(x, y)) { host.menu(); return true; }
             if (chipFit.contains(x, y)) { fit(); return true; }
             if (chipDone.contains(x, y)) { finishPen(false); return true; }
@@ -1080,9 +1108,10 @@ public final class StageView extends View {
                     ArrayList<Integer> l = new ArrayList<>();
                     MDoc.Key k = curKey();
                     if (dragged && k != null) {
-                        RectF r = new RectF(Math.min(sx, x), Math.min(sy, y), Math.max(sx, x), Math.max(sy, y));
+                        RectF r = marqueeRect();
+                        Matrix m = toScene(curPose(), new Matrix());
                         for (int i = 0; i < k.shapes.size(); i++)
-                            if (RectF.intersects(r, Render.bounds(k.shapes.get(i)))) l.add(i);
+                            if (RectF.intersects(r, Render.boundsIn(k.shapes.get(i), m))) l.add(i);
                     }
                     setSel(l);
                 }

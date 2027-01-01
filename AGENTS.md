@@ -602,3 +602,6 @@ el código no usa `R`).
 - Transformación libre + Supr borra todo lo del cuadro (`StageView.deleteSelection`).
 - Prueba: `desktop/build.sh` y `desktop/test/run.sh` (en Linux con `xvfb-run`); corre también en Windows en cada pull
   request (`.github/workflows/prueba-pc.yml`).
+- Cuadros de selección (`StageView.drawSelection`): el punteado y el que se arrastra van en coordenadas de la escena
+  (`toScene`, `Render.boundsIn`), no en las del clave: quedan derechos aunque el clave esté girado. Solo el cuadro de
+  Transformación libre gira con la figura.

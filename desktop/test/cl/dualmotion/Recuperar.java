@@ -1,6 +1,9 @@
 package cl.dualmotion;
 
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -51,6 +54,22 @@ public final class Recuperar {
     }
     static void snap() throws Exception { ui(() -> call("snapshot", false)); a.awaitDisk(5000); }
     static void key(int code) throws Exception { ui(() -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code, 0, false, false, false, '\0'))); }
+    static Object stageField(String n) throws Exception { Field f = StageView.class.getDeclaredField(n); f.setAccessible(true); return f.get(field("stage")); }
+    /** Toque en la mesa, en coordenadas de la escena. */
+    static void touch(int action, float x, float y) throws Exception {
+        float s = (Float) stageField("s"), tx = (Float) stageField("tx"), ty = (Float) stageField("ty");
+        long now = System.currentTimeMillis();
+        ui(() -> ((StageView) field("stage")).onTouchEvent(MotionEvent.obtain(now, now, action, tx + x * s, ty + y * s, 0)));
+    }
+    /** Deja una foto de la mesa en desktop/build/test, para mirarla. */
+    static void photo(String name) throws Exception {
+        ui(() -> {
+            StageView v = (StageView) field("stage");
+            Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+            v.draw(new Canvas(b));
+            javax.imageio.ImageIO.write(b.awt(), "png", new File("desktop/build/test", name));
+        });
+    }
     static void halt() { System.out.flush(); Runtime.getRuntime().halt(0); }
 
     public static void main(String[] args) throws Exception {
@@ -118,6 +137,21 @@ public final class Recuperar {
                 ui(() -> a.requestClose());
                 Thread.sleep(20000);
                 check(false, "sin nada pendiente debió cerrar directo");
+                break;
+            case "seleccion": // con el clave girado, el cuadro de selección sigue derecho
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "xf").put("l", 0).put("f", 0).put("r", 45).put("px", 265).put("py", 150));
+                    call("setTool", State.SEL);
+                });
+                // la punta de abajo del último trazo queda en (346, 302): está en la esquina del cuadro, lejos de su diagonal
+                touch(MotionEvent.ACTION_DOWN, 330, 390);
+                touch(MotionEvent.ACTION_MOVE, 380, 340);
+                touch(MotionEvent.ACTION_MOVE, 430, 290);
+                photo("seleccion-arrastrando.png");
+                touch(MotionEvent.ACTION_UP, 430, 290);
+                photo("seleccion-elegida.png");
+                check(stageField("sel").toString().equals("[3]"), "el cuadro derecho elige solo lo que toca (eligió " + stageField("sel") + ")");
+                halt();
                 break;
         }
     }
