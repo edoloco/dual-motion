@@ -31,9 +31,9 @@ public class ProgressBar extends View {
         float d = getResources().getDisplayMetrics().density;
         float cy = getHeight() / 2f, x0 = getPaddingLeft(), x1 = getWidth() - getPaddingRight();
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0x33000000);
+        p.setColor(android.content.res.Skin.rail);
         c.drawRoundRect(new RectF(x0, cy - 2 * d, x1, cy + 2 * d), 2 * d, 2 * d, p);
-        p.setColor(0xFF2FA866);
+        p.setColor(android.content.res.Skin.accent);
         float f = indeterminate ? (System.currentTimeMillis() % 1500) / 1500f : (progress - min) / (float) Math.max(1, max - min);
         c.drawRoundRect(new RectF(x0, cy - 2 * d, x0 + (x1 - x0) * f, cy + 2 * d), 2 * d, 2 * d, p);
         if (indeterminate) postInvalidate();

@@ -2,7 +2,6 @@ package cl.dualmotion;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -13,30 +12,105 @@ import android.view.View;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Estética común: cristal blanco con verde, panel naranja, botones con un símbolo grande. */
+/** Estética común (los colores dependen del tema, ver Theme): paneles, botones con un símbolo grande, íconos. */
 public final class Ui {
     private Ui() { }
 
-    public static final int ORANGE = 0xFFF57C1F, GREEN = 0xFF2FA866, WORK = 0xFF8C8C8C, INK = 0xFF263238,
-            BLUE = 0xFF2F7BE0, RED = 0xFFE53935;
+    // Colores del tema: los cambia Theme.apply (chronOS, formal, oscuro pro). Son variables: se leen al dibujar o al
+    // armar la pantalla; no copiarlos a constantes ni escribir colores de la interfaz a mano.
+    // Colores de siempre
+    public static int ORANGE = 0xFFF57C1F; // acento: lo activo
+    public static int GREEN = 0xFF2FA866; // lo elegido (fila de la capa, botones), con letra blanca
+    public static int FILL = 0xFFF57C1F; // acento de fondo, con letra blanca encima
+    public static int LINK = 0xFF2FA866; // acento como letra o línea sobre un panel
+    public static int OK = 0xFF2FA866; // todo bien (peso de una escena)
+    public static int WORK = 0xFF8C8C8C; // fondo de la mesa y de la ventana; encima va letra blanca
+    public static int INK = 0xFF263238; // letra
+    public static int INK2 = 0xFF555555; // letra de los rótulos
+    public static int INK3 = 0xFF777777; // letra de las ayudas
+    public static int OFF = 0xFF9E9E9E; // apagado
+    public static int PURPLE = 0xFF5E35B1; // interpolación y símbolos
+    public static int SOUND = 0xFF1565C0; // sonido
+    public static int DANGER = 0xFFD32F2F; // borrar, avisos
+    // Paneles, tarjetas y botones
+    public static int PAPER = 0xFFFFFFFF; // superficies
+    public static int SUNK = 0xFFEEEEEE; // superficies hundidas
+    public static int FIELD = 0xFFF4F4F4; // recuadros
+    public static int FIELD_LINE = 0xFFCFCFCF; // líneas de los recuadros
+    public static int CHIP = 0x14000000; // fondo de los botones
+    public static int LINE = 0x55000000; // borde de las muestras de color
+    public static int EDGE = 0x33000000; // borde de los colores de la paleta
+    public static int HAIR = 0x22000000; // borde fino
+    public static int GLASS = 0xEEFFFFFF; // paneles
+    public static int GLASS_LINE = 0x992FA866; // borde de los paneles
+    public static int GLASS_ON = 0xEE2FA866; // ficha encendida sobre la mesa
+    public static int MINI = 0xFFB0B0B0; // marco de la vista chica
+    public static int THUMB = 0xFFDADDE0; // fondo de las miniaturas
+    public static int SCENES = 0xFFEEF1F4; // administrador de escenas
+    public static int TRACK_A = 0xFFE3E7EB; // pistas de música
+    public static int TRACK_B = 0xFFD5DAE0;
+    // Panel de herramientas
+    public static int TOOLS_TOP = 0xF5FF9440;
+    public static int TOOLS_BOTTOM = 0xF5F06A10;
+    public static int TOOLS_LINE = 0x88FFFFFF;
+    public static int TOOL_ON = 0xF2FFFFFF;
+    public static int TOOL_INK = 0xFFFFFFFF;
+    public static int TOOL_ON_INK = 0xFFF57C1F;
+    // Barra de reproducción (siempre oscura)
+    public static int PL_BG = 0xFF141414;
+    public static int PL_CARD = 0xFF2A2A2A;
+    public static int PL_DOWN = 0xFF3D3D3D;
+    public static int PL_TRACK = 0xFF4A4A4A;
+    public static int PL_PLAY = 0xFFFF0033;
+    public static int PL_PLAY_DOWN = 0xFFCC0029;
+    // Línea de tiempo
+    public static int TL_SYM = 0xFFF3EEFB; // nombres dentro de un símbolo
+    public static int TL_ROW = 0xFFDDDDDD;
+    public static int TL_LINE = 0xFFBDBDBD;
+    public static int TL_HEAD = 0xFFEFEFEF;
+    public static int TL_NUM = 0xFF616161;
+    public static int TL_CUR = 0xFF303030; // cuadro elegido, con letra blanca
+    public static int TL_INK = 0xFF000000;
+    public static int TL_TWEEN = 0xFFCDC2F2;
+    public static int TL_FILL = 0xFFD9D9D9;
+    public static int TL_EMPTY = 0xFFFFFFFF;
+    public static int TL_FIVE = 0xFFEDEDED;
+    public static int TL_CELL = 0xFFF8F8F8;
+    public static int TL_KEYLINE = 0xFF9E9E9E;
+    public static int TL_CELLLINE = 0xFFE3E3E3;
+    public static int NOTE = 0xFF1E88E5;
+    public static int SND_ROW = 0xFFEEF5FD;
+    public static int SND_LINE = 0xFFDCE6F0;
+    public static int CLIP = 0xFFBBDEFB;
+    public static int CLIP_SEL = 0xFF90CAF9;
+    public static int CLIP_INK = 0xFF0D47A1;
+    // Diálogos
+    public static int DLG = 0xFFFAFAFA;
+    public static int DLG_TEXT = 0xFF424242;
+    public static int DLG_BTN = 0xFF1E8A4F;
+    /** Iguales en todos los temas: marcas sobre el dibujo (el escenario siempre es claro). */
+    public static final int BLUE = 0xFF2F7BE0, RED = 0xFFE53935, MARK = 0xFF263238;
+    /** Esquinas (dp) de paneles y botones, y botón de cerrar con brillo o plano. */
+    public static float R_PANEL = 16, R_BTN = 10;
+    public static boolean GLOSS = true;
 
     public static int dp(Context c, float v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 
-    /** Panel de cristal blanco con borde verde. */
+    /** Panel común (en chronOS, cristal blanco con borde verde). */
     public static GradientDrawable glass(Context c) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xEEFFFFFF);
-        g.setCornerRadius(dp(c, 16));
-        g.setStroke(dp(c, 1.5f), 0x992FA866);
+        g.setColor(GLASS);
+        g.setCornerRadius(dp(c, R_PANEL));
+        g.setStroke(dp(c, 1.5f), GLASS_LINE);
         return g;
     }
 
-    /** Panel naranja (lo principal: las herramientas). */
+    /** Panel de las herramientas (naranja en chronOS). */
     public static GradientDrawable orange(Context c) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xF5FF9440, 0xF5F06A10});
-        g.setCornerRadius(dp(c, 16));
-        g.setStroke(dp(c, 1.5f), 0x88FFFFFF);
+                new int[]{TOOLS_TOP, TOOLS_BOTTOM});
+        g.setCornerRadius(dp(c, R_PANEL));
+        g.setStroke(dp(c, 1.5f), TOOLS_LINE);
         return g;
     }
 
@@ -55,8 +129,8 @@ public final class Ui {
         t.setGravity(Gravity.CENTER);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0x14000000);
-        g.setCornerRadius(dp(c, 10));
+        g.setColor(CHIP);
+        g.setCornerRadius(dp(c, R_BTN));
         t.setBackground(g);
         t.setOnClickListener(v -> { if (r != null) r.run(); });
         t.setOnLongClickListener(v -> { toast(c, name); return true; });
@@ -97,14 +171,14 @@ public final class Ui {
             r.set(pad, pad, w - pad, h - pad);
             if (on) {
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(0xF2FFFFFF);
-                c.drawRoundRect(r, dp(getContext(), 10), dp(getContext(), 10), p);
+                p.setColor(TOOL_ON);
+                c.drawRoundRect(r, dp(getContext(), R_BTN), dp(getContext(), R_BTN), p);
             }
             float s = Math.min(w, h) * 0.62f;
             c.save();
             c.translate(w / 2 - s / 2, h / 2 - s / 2);
             c.scale(s / 24f, s / 24f);
-            icon(c, tool, on ? ORANGE : Color.WHITE, p);
+            icon(c, tool, on ? TOOL_ON_INK : TOOL_INK, p);
             c.restore();
         }
     }
@@ -230,11 +304,28 @@ public final class Ui {
             return super.onTouchEvent(e);
         }
 
+        /** Temas sobrios: cuadrado plano con la X. */
+        private void flat(Canvas c, float s, float d) {
+            float q = dp(getContext(), R_BTN), m = s * 0.33f;
+            p.setShader(null);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(down ? 0xFFC42B1C : PL_CARD);
+            c.drawRoundRect(r, q, q, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(1.8f * d);
+            p.setColor(0xFFFFFFFF);
+            c.drawLine(r.left + m, r.top + m, r.right - m, r.bottom - m, p);
+            c.drawLine(r.right - m, r.top + m, r.left + m, r.bottom - m, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+
         @Override protected void onDraw(Canvas c) {
             float d = getResources().getDisplayMetrics().density;
             float s = Math.min(getWidth(), getHeight()) - 4 * d;
             float x0 = (getWidth() - s) / 2f, y0 = (getHeight() - s) / 2f, rad = s * 0.24f;
             r.set(x0, y0, x0 + s, y0 + s);
+            if (!GLOSS) { flat(c, s, d); return; }
             // sombra suave
             p.setStyle(Paint.Style.FILL);
             p.setShader(null);

@@ -259,7 +259,7 @@ final class Images {
         } catch (Exception e) { return; }
         if (i == n - 1) {
             //noinspection ResultOfMethodCallIgnored
-            part.renameTo(file(c, id, ext));
+            Files.replace(part, file(c, id, ext));
             synchronized (asked) { asked.remove(id); }
             changed();
         }

@@ -55,6 +55,7 @@ final class ColorMixer extends View {
     @Override protected void onDraw(Canvas c) {
         layout();
         float r = 6 * d;
+        p.setColor(0xFF000000); // opaco: la transparencia del pincel también apaga los degradados
         // cuadro: de blanco al tono (horizontal) y a negro (vertical)
         int pure = Color.HSVToColor(new float[]{hsv[0], 1, 1});
         p.setShader(new LinearGradient(sq.left, 0, sq.right, 0, 0xFFFFFFFF, pure, Shader.TileMode.CLAMP));
@@ -98,6 +99,7 @@ final class ColorMixer extends View {
 
     private void checker(Canvas c, RectF r) {
         float s = 6 * d;
+        p.setShader(null); // si no, los cuadritos salían con los colores de la barra de tono
         c.save();
         c.clipRect(r);
         for (float y = r.top; y < r.bottom; y += s)

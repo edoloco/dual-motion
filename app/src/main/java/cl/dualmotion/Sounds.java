@@ -92,7 +92,8 @@ final class Sounds {
                 if (!pf.isFile() || pf.length() < 4) {
                     File f = file(c, s.id, s.ext);
                     if (!f.isFile()) return null;
-                    decodeTo(f, pf);
+                    Notice.begin("sonido", "Procesando el sonido «" + (s.name == null ? s.id : s.name) + "»…");
+                    try { decodeTo(f, pf); } finally { Notice.end("sonido", null); }
                 }
                 p = map(pf);
             } catch (Throwable e) { return null; }
@@ -203,7 +204,7 @@ final class Sounds {
         }
         if (rs == null) { //noinspection ResultOfMethodCallIgnored
             tmp.delete(); throw new Exception("sin muestras"); }
-        if (!tmp.renameTo(pcmFile)) throw new Exception("no se pudo guardar");
+        if (!Files.replace(tmp, pcmFile)) throw new Exception("no se pudo guardar");
     }
 
     /** Lleva cualquier cantidad de canales y frecuencia a estéreo 44.1 kHz, muestra por muestra, al disco. */
@@ -381,7 +382,7 @@ final class Sounds {
         } catch (Exception e) { return; }
         if (i == n - 1) {
             //noinspection ResultOfMethodCallIgnored
-            part.renameTo(file(c, id, ext));
+            Files.replace(part, file(c, id, ext));
             synchronized (asked) { asked.remove(id); }
             new Thread(() -> {
                 MDoc.Sound s = new MDoc.Sound();

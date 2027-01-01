@@ -76,7 +76,9 @@ vacío.
   fondo blanco o transparente. Dentro de un símbolo se exporta la escena en `st.rootFrame()`. Las imágenes se
   cargan en segundo plano, se dibuja en el hilo de la pantalla y se guarda en segundo plano en Imágenes ›
   DUAL Motion (`publishStream`, compartido con el MP4).
-- `Ui` — cristal blanco con verde, panel naranja, botones de símbolo (nombre al mantener), íconos de herramientas.
+- `Ui` — los colores de la interfaz (variables del tema), paneles, botones de símbolo (nombre al mantener), íconos de herramientas.
+- `Theme` — temas de la interfaz (☰ › Tema de la interfaz): **chronOS** (el original), **formal** (gris) y **oscuro pro**
+  (gris oscuro con azul). Cada equipo recuerda el suyo (pref `tema`). Ver "Temas de la interfaz".
 
 ## Sincronía (igual que DUAL-Draw)
 
@@ -424,6 +426,16 @@ el código no usa `R`).
 - `Render.onionLayer`: la cebolla de cada capa se dibuja justo antes que la capa (encima de las de abajo), en
   `draw` y en los tres trozos del caché. Antes iba toda debajo de todas las capas y un fondo pintado la tapaba.
 
+## Temas de la interfaz
+- `Theme.apply` pone los colores en las variables de `Ui` y `MotionActivity.useTheme` arma de nuevo la pantalla sin tocar
+  el documento (`StageView.takeFrom` pasa a la mesa nueva la vista, lo elegido y la pluma a medias).
+- Color nuevo de la interfaz: una variable en `Ui` con su valor en los tres bloques de `Theme`. No escribir `0x…` a mano
+  ni copiar `Ui.X` a una constante. `FILL`/`GREEN` = fondo con letra blanca; `LINK`/`ORANGE` = letra o línea sobre panel;
+  sobre `WORK` va siempre letra blanca. Lo que se dibuja sobre el escenario usa `BLUE`, `RED` y `MARK`, iguales en todos.
+- Diálogos: `new AlertDialog.Builder(ctx, Theme.dialog())`, nunca un estilo fijo de Android.
+- Android: estilos `TemaFormal`, `TemaOscuro`, `Dialogo…` en `styles.xml`. PC: los controles y diálogos leen
+  `android.content.res.Skin`, que llena `DesktopMain.skin()`; `desktop/src/cl/dualmotion/R.java` nombra los estilos.
+
 ## Programa para Windows (`desktop/`)
 - El mismo código de Android corre en el PC **sin cambios**: `desktop/src/android/**` reimplementa en Java2D/Swing las
   clases de Android que usa la app (graphics, view, widget, app, content, os, media…) y `desktop/src/org/json` trae
@@ -569,3 +581,24 @@ el código no usa `R`).
 - Bibliotecas en `switch/lib/` (MIT): PlutoVG 1.3.3 y miniz (con `miniz_export.h` propio).
 - Etapas siguientes: selección/mover, transformación libre, interpolación desde la Switch, símbolos (crear/editar),
   texto, sonido, exportar video, rueda de color.
+
+## PC: barra de notificaciones, cerrar y copia automática (ene. 2027)
+- **Reemplazar archivos: siempre `Files.replace(tmp, destino)`, nunca `File.renameTo`** (en Windows puede fallar sin
+  aviso si el destino existe). Si la foto de recuperación no se pudo escribir, `snapshot` NO borra los diarios.
+  `adoptPendingSnapshots` (al abrir) toma las fotos `.json.tmp` enteras y más nuevas que dejaron versiones anteriores.
+- En el PC la foto sale sola 5 s después de dibujar (60 s si tarda más de 300 ms en escribirse). Al abrir un archivo la
+  foto es inmediata: el diario nuevo no se mezcla con el del documento anterior.
+- `Notice` (compartido): qué está haciendo la app, desde cualquier hilo: `begin(clave, texto)` / `end(clave, listo)`,
+  `flash` (aviso corto), `problem(clave, texto|null)`. `Notice.Bar` es la barra de la fila de arriba, solo con `desk`
+  (ahí no hay `connLabel`): a la derecha, cuadrito verde con el nombre del aparato dual, que llega en `moHi {name}`
+  (mesa) o en `dev` de `moPrjHi`. El estado es estático: la pantalla se puede rearmar. Un trabajo lento nuevo debe
+  avisar con `begin`/`end`; si cerrar lo cortaría, agregar su clave en `Notice.running`.
+- Cerrar (X de la ventana → `requestClose`, o `askQuit`): si falta guardar (`unsaved()`), Guardar / No guardar /
+  Cancelar. "Guardar" cierra recién cuando el archivo quedó escrito (`quitAfterSave` → `saveFinished`). `DesktopMain`
+  espera el disco, los .dmo y las preferencias. `fileDirty` se recuerda en prefs.
+- Un error suelto en el PC ya no cierra el programa (`Crash`): se anota, se avisa en la barra y se sigue.
+- `Single`: un solo programa abierto por carpeta de datos (dos se pisaban la copia). El segundo le pasa su archivo al
+  primero. Para pruebas con dos en un PC: distinta `APPDATA` o `-Ddm.multi=true`.
+- Transformación libre + Supr borra todo lo del cuadro (`StageView.deleteSelection`).
+- Prueba: `desktop/build.sh` y `desktop/test/run.sh` (en Linux con `xvfb-run`); corre también en Windows en cada pull
+  request (`.github/workflows/prueba-pc.yml`).

@@ -212,7 +212,7 @@ final class Updater {
             main.post(() -> {
                 if (a.isFinishing()) return;
                 if (fe != null) {
-                    new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("Actualizar")
+                    new AlertDialog.Builder(a, Theme.dialog()).setTitle("Actualizar")
                             .setMessage("Instalada: " + clean(installed(a)) + "\n\n" + fe).setPositiveButton("Cerrar", null).show();
                 } else offer(a, fr);
             });
@@ -222,7 +222,7 @@ final class Updater {
     private static void offer(MotionActivity a, Release r) {
         boolean nw = newer(r.tag, installed(a));
         boolean both = LinkService.isConnected();
-        AlertDialog.Builder b = new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+        AlertDialog.Builder b = new AlertDialog.Builder(a, Theme.dialog())
                 .setTitle(nw ? "Hay una versión nueva" : "Ya tienes la última versión")
                 .setMessage("Instalada: " + clean(installed(a)) + "\nÚltima: " + clean(r.tag)
                         + (both ? "\n\nSe actualizan los dos teléfonos: en el otro aparece el instalador (o un aviso para tocar)."
@@ -242,7 +242,7 @@ final class Updater {
 
     private static void installHere(Activity a, Release r) {
         if (!canInstall(a)) {
-            new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert).setTitle("Permitir instalar")
+            new AlertDialog.Builder(a, Theme.dialog()).setTitle("Permitir instalar")
                     .setMessage("Android pide permitir que DUAL Motion instale sus propias actualizaciones. Actívalo, vuelve y toca Actualizar otra vez.")
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Abrir ajustes", (d, w) -> { try { a.startActivity(allowInstall(a)); } catch (Exception ignored) { } })
@@ -258,7 +258,7 @@ final class Updater {
         ProgressBar pb = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(1000);
         box.addView(pb);
-        AlertDialog d = new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+        AlertDialog d = new AlertDialog.Builder(a, Theme.dialog())
                 .setTitle("Actualizando").setView(box).setCancelable(false).show();
         new Thread(() -> {
             try {

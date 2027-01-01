@@ -5,6 +5,24 @@
         <item name="android:colorAccent">#2FA866</item>
         <item name="android:colorPrimary">#F57C1F</item>
     </style>
+    <!-- Temas de la interfaz (los colores propios están en Theme.java; aquí, los controles de Android) -->
+    <style name="TemaFormal" parent="@android:style/Theme.Material.Light.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/trabajo</item>
+        <item name="android:colorAccent">#3E6C99</item>
+        <item name="android:colorPrimary">#4F6F8F</item>
+    </style>
+    <style name="TemaOscuro" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/trabajo_oscuro</item>
+        <item name="android:colorAccent">#4BA3F5</item>
+        <item name="android:colorPrimary">#2269B5</item>
+    </style>
+    <style name="DialogoFormal" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#3E6C99</item>
+    </style>
+    <style name="DialogoOscuro" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#7CBCFA</item>
+    </style>
+    <color name="trabajo_oscuro">#282828</color>
     <color name="trabajo">#8C8C8C</color>
     <color name="icono_fondo">#F57C1F</color>
 </resources>

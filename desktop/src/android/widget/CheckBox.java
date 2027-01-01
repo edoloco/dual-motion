@@ -13,7 +13,7 @@ public class CheckBox extends CompoundButton {
         RectF r = new RectF(x, y, x + s, y + s);
         if (checked) {
             bp.setStyle(Paint.Style.FILL);
-            bp.setColor(0xFF2FA866);
+            bp.setColor(android.content.res.Skin.accent);
             c.drawRoundRect(r, 3 * d, 3 * d, bp);
             bp.setStyle(Paint.Style.STROKE);
             bp.setStrokeWidth(2.2f * d);
@@ -28,7 +28,7 @@ public class CheckBox extends CompoundButton {
         } else {
             bp.setStyle(Paint.Style.STROKE);
             bp.setStrokeWidth(2 * d);
-            bp.setColor(0x8A000000);
+            bp.setColor(android.content.res.Skin.medium);
             r.inset(d, d);
             c.drawRoundRect(r, 3 * d, 3 * d, bp);
         }

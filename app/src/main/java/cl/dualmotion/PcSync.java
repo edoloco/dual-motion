@@ -101,7 +101,7 @@ final class PcSync {
             g.check(2);
             col.addView(Ui.label(a, (viaLink ? "" : "Abre DUAL Motion en el PC (mismo WiFi). ") + "¿Cómo mandas «" + name + "»?", 14, Ui.INK));
             col.addView(g);
-            final TextView nl = Ui.label(a, "\nNombre de la copia en el PC:", 13, 0xFF555555);
+            final TextView nl = Ui.label(a, "\nNombre de la copia en el PC:", 13, Ui.INK2);
             final EditText ne = new EditText(a);
             ne.setSingleLine(true);
             ne.setText(name + " (copia)");
@@ -111,7 +111,7 @@ final class PcSync {
                 int v = id == 1 ? android.view.View.VISIBLE : android.view.View.GONE;
                 nl.setVisibility(v); ne.setVisibility(v);
             });
-            new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(a, Theme.dialog())
                     .setTitle("Enviar al PC").setView(col)
                     .setPositiveButton("Enviar", (d, w) -> {
                         if (g.getCheckedRadioButtonId() == 1) {
@@ -167,7 +167,7 @@ final class PcSync {
                 if (!LinkService.isConnected()) { fail("Sin conexión con el PC"); return; }
                 busy = true;
                 setMsg("Mandando al PC…");
-                send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "mesa", true));
+                send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "dev", Notice.deviceName(a), "mesa", true));
                 return;
             }
             setMsg("Buscando DUAL Motion en el PC…\n(en el mismo WiFi, o el PC en la zona WiFi del teléfono)");
@@ -189,7 +189,7 @@ final class PcSync {
             col.setPadding(a.dp(20), a.dp(8), a.dp(20), 0);
             col.addView(Ui.label(a, "No encuentro el PC solo. Escribe la IP que muestra DUAL Motion en el PC (☰ › Conexión):", 13, Ui.INK));
             col.addView(ip);
-            new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(a, Theme.dialog())
                     .setTitle("Conectar con el PC").setView(col)
                     .setPositiveButton("Conectar", (d, w) -> {
                         String s = ip.getText().toString().trim();
@@ -207,7 +207,7 @@ final class PcSync {
                 busy = true;
                 if (net.peer() != null) a.prefs().edit().putString("pcIp", net.peer()).apply();
                 setMsg("Conectado con el PC…");
-                send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged));
+                send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "dev", Notice.deviceName(a)));
             } else if (busy) fail("Se cortó la conexión con el PC");
         }
 
@@ -236,7 +236,7 @@ final class PcSync {
             String why = phoneChanged && pcChanged ? "Cambió en el teléfono y también en el PC."
                     : phoneChanged ? "Cambió en el teléfono (el del PC está como quedó la última vez)."
                     : "Cambió en el PC (el del teléfono está como quedó la última vez).";
-            AlertDialog.Builder b = new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+            AlertDialog.Builder b = new AlertDialog.Builder(a, Theme.dialog())
                     .setTitle("Hay diferencias")
                     .setMessage(why + "\n\n¿Cuál queda en los dos? El otro se reemplaza.")
                     .setNegativeButton("Cancelar", (d, w) -> close("No se cambió nada"));
@@ -339,7 +339,7 @@ final class PcSync {
         private void showBox(String s) {
             msg = Ui.label(a, s, 14, Ui.INK);
             msg.setPadding(a.dp(22), a.dp(18), a.dp(22), a.dp(8));
-            box = new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+            box = new AlertDialog.Builder(a, Theme.dialog())
                     .setTitle("Enviar al PC").setView(msg)
                     .setNegativeButton("Cancelar", (d, w) -> close("Cancelado")).create();
             box.setCancelable(false);
@@ -351,7 +351,7 @@ final class PcSync {
         private void fail(String s) {
             if (done) return;
             close(null);
-            new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(a, Theme.dialog())
                     .setTitle("Enviar al PC").setMessage(s).setPositiveButton("OK", null).show();
         }
 
@@ -379,7 +379,7 @@ final class PcSync {
 
         boolean active() { return active; }
 
-        void reset() { active = false; incoming = null; }
+        void reset() { active = false; incoming = null; Notice.end("pc", null); }
 
         void onMessage(JSONObject m) {
             String t = m.optString("t");
@@ -427,11 +427,14 @@ final class PcSync {
                 //noinspection ResultOfMethodCallIgnored
                 incoming.delete();
                 Ui.toast(a, "Llegando «" + name + "» desde el teléfono…");
+                Notice.begin("pc", "Recibiendo «" + name + "» del dual…");
             } else if ("down".equals(dir)) {
                 if (target == null || !target.isFile()) { fail("No encuentro el archivo en el PC"); return; }
                 final File src = target;
+                Notice.begin("pc", "Enviando «" + name + "» al dual…");
                 new Thread(() -> {
                     boolean ok = sendFile(src, pid, LinkService::send, LinkService::queued, null);
+                    Notice.end("pc", null);
                     if (!ok) main.post(() -> fail("No se pudo mandar el archivo al teléfono"));
                 }, "dm-al-telefono").start();
             } else openTarget(true); // iguales: solo abrirlo
@@ -457,6 +460,7 @@ final class PcSync {
 
         /** Abre el archivo del proyecto aquí (si no está ya abierto) y avisa al teléfono. */
         private void openTarget(boolean ack) {
+            Notice.end("pc", null);
             final File f = target;
             if (f == null) { if (ack) fail("No encuentro el archivo en el PC"); return; }
             Runnable after = () -> new Thread(() -> {
@@ -512,6 +516,7 @@ final class PcSync {
 
         private void fail(String why) {
             active = false;
+            Notice.end("pc", null);
             Ui.toast(a, why);
             LinkService.send(msg("moPrjOk", "pid", pid, "ok", false, "why", why));
         }

@@ -68,7 +68,7 @@ final class Files {
         if (!name.endsWith(".dmo")) name = "Animación.dmo";
         i.putExtra(Intent.EXTRA_TITLE, name);
         try { a.startActivityForResult(i, REQ_SAVE); }
-        catch (Exception e) { Ui.toast(a, "Este teléfono no tiene selector de archivos"); }
+        catch (Exception e) { a.saveFinished(false); Ui.toast(a, "Este teléfono no tiene selector de archivos"); }
     }
 
     static void open(MotionActivity a) {
@@ -127,6 +127,7 @@ final class Files {
             return;
         }
         if (req != REQ_SAVE && req != REQ_OPEN) return;
+        if (req == REQ_SAVE && (res != Activity.RESULT_OK || data == null || data.getData() == null)) a.saveFinished(false);
         if (res != Activity.RESULT_OK || data == null || data.getData() == null) return;
         Uri u = data.getData();
         try {
@@ -137,15 +138,18 @@ final class Files {
             a.withScenes(a.allSceneIds(), false, () -> write(a, u, false));
         } else {
             Ui.toast(a, "Abriendo…");
+            Notice.begin("abrir", "Abriendo " + displayName(a, u) + "…");
             final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
             final Context app = a.getApplicationContext();
             new Thread(() -> { // se lee en otro hilo y de corrido: un archivo grande no congela ni llena la memoria
                 Opened d = read(app, u);
                 main.post(() -> {
+                    Notice.end("abrir", null);
                     if (a.isFinishing()) return;
                     if (d == null) { openFailed(a, u); return; }
+                    a.loadOpened(d); // antes de remember: la copia de lo anterior lleva SU nombre, no el del nuevo
                     remember(a, u);
-                    a.loadOpened(d);
+                    a.savedToFile(); // recién abierto: igual al archivo
                     Ui.toast(a, "Abierto: " + a.prefs().getString("docName", ""));
                 });
             }, "dm-abrir").start();
@@ -167,17 +171,21 @@ final class Files {
         final Context app = a.getApplicationContext();
         final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         final long seq = a.fileSeq();
+        Notice.begin("guardar", "Guardando " + displayName(a, u) + "…");
         writer(() -> {
             boolean ok;
             try { zip(app, u, cap, parts, movie); ok = true; } catch (Throwable e) { ok = false; }
             final boolean r = ok;
             main.post(() -> {
+                Notice.end("guardar", r ? "Guardado: " + displayName(a, u) : null);
                 if (r) {
+                    Notice.problem("archivo", null);
                     remember(a, u);
                     if (seq == a.fileSeq()) a.savedToFile();
                     Ui.toast(a, "Guardado: " + a.prefs().getString("docName", ""));
+                    a.saveFinished(true);
                 } else if (quiet) saveAs(a);
-                else Ui.toast(a, "No se pudo guardar");
+                else { a.saveFinished(false); Ui.toast(a, "No se pudo guardar"); }
             });
         });
     }
@@ -199,12 +207,18 @@ final class Files {
         final String movie = a.movieForSave();
         final Context app = a.getApplicationContext();
         final Uri u = Uri.parse(uri);
+        final String name = displayName(a, u);
         final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        Notice.begin("guardar", "Guardando " + name + "…");
         writer(() -> {
             boolean ok;
             try { zip(app, u, json, parts, movie); ok = true; } catch (Throwable e) { ok = false; }
             final boolean r = ok;
-            main.post(() -> done.accept(r));
+            main.post(() -> {
+                Notice.end("guardar", r ? "Guardado: " + name : null);
+                Notice.problem("archivo", r ? null : "No se pudo guardar en " + name + ": usa Guardar como…");
+                done.accept(r);
+            });
         });
     }
 
@@ -258,17 +272,24 @@ final class Files {
         zipTo(os, cap, parts, movie);
     }
 
-    /** tmp pasa a ser target, de una (si se puede) o borrando el viejo y renombrando. */
-    private static boolean replace(java.io.File tmp, java.io.File target) {
+    /**
+     * tmp pasa a ser target, de una (si se puede) o borrando el viejo y renombrando. Usar SIEMPRE esto y no
+     * File.renameTo: en Windows renameTo puede fallar (sin aviso) si target ya existe.
+     */
+    static boolean replace(java.io.File tmp, java.io.File target) {
         try {
             java.nio.file.Files.move(tmp.toPath(), target.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
             return true;
         } catch (Throwable ignored) { }
-        try {
-            java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            return true;
-        } catch (Throwable ignored) { }
+        for (int i = 0; i < 5; i++) { // en Windows el antivirus puede tener tomado el archivo un momento
+            try {
+                java.nio.file.Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                return true;
+            } catch (Throwable ignored) { }
+            if (!tmp.isFile()) return false;
+            try { Thread.sleep(40); } catch (InterruptedException e) { break; }
+        }
         // rutas que la API nueva no acepta (letras que el sistema no sabe escribir): a la antigua
         if (tmp.renameTo(target)) return true;
         //noinspection ResultOfMethodCallIgnored
@@ -385,8 +406,8 @@ final class Files {
             main.post(() -> {
                 if (a.isFinishing()) return;
                 if (d == null) { after.accept(false); return; }
-                remember(a, u);
                 a.loadOpened(d);
+                remember(a, u);
                 a.savedToFile(); // recién abierto: igual al archivo
                 after.accept(true);
             });
@@ -442,7 +463,7 @@ final class Files {
     static void recoverDialog(MotionActivity a) {
         java.io.File[] all = recoverDir(a).listFiles((d, n) -> n.endsWith(".dmo"));
         if (all == null || all.length == 0) {
-            new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new android.app.AlertDialog.Builder(a, Theme.dialog())
                     .setTitle("Recuperar trabajo")
                     .setMessage("No hay copias todavía. Cada vez que abres otro archivo, empiezas uno nuevo o llega un "
                             + "proyecto del teléfono, lo que tenías abierto queda aquí, aunque no lo hayas guardado.")
@@ -462,7 +483,7 @@ final class Files {
                     ? n.substring(8, 10) + "-" + n.substring(5, 7) + " " + n.substring(11, 13) + ":" + n.substring(14, 16) + "  ·  " + bases[i]
                     : n;
         }
-        new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new android.app.AlertDialog.Builder(a, Theme.dialog())
                 .setTitle("Recuperar trabajo (lo que estaba abierto)")
                 .setItems(names, (d, w) -> {
                     final java.io.File f = fs[w];
@@ -553,7 +574,7 @@ final class Files {
     static void openFailed(MotionActivity a, Uri u) {
         final String why = lastError == null ? "motivo desconocido" : lastError;
         final String name = displayName(a, u);
-        new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new android.app.AlertDialog.Builder(a, Theme.dialog())
                 .setTitle("No se pudo abrir " + name)
                 .setMessage("Motivo: " + why + "\n\nSi el archivo es de DUAL Motion, copia este detalle y mándalo junto con el archivo.")
                 .setPositiveButton("OK", null)
@@ -578,7 +599,7 @@ final class Files {
             while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
         }
         //noinspection ResultOfMethodCallIgnored
-        tmp.renameTo(f);
+        if (!replace(tmp, f)) throw new java.io.IOException("no se pudo guardar " + f.getName());
     }
 
     static String displayName(Context a, Uri u) {

@@ -144,6 +144,7 @@ public class Activity extends Context {
     public boolean moveTaskToBack(boolean b) { if (frame != null) frame.setState(java.awt.Frame.ICONIFIED); return true; }
     public void overridePendingTransition(int a, int b) { }
     public void recreate() { }
+    public void setTheme(int id) { } // los colores los pone Skin
     public android.content.res.Resources.Theme getTheme() { return getResources().newTheme(); }
     public View getCurrentFocus() { return View.of(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()); }
     public void runOnUiThread(Runnable r) { if (SwingUtilities.isEventDispatchThread()) r.run(); else SwingUtilities.invokeLater(r); }

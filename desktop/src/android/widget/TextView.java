@@ -18,7 +18,7 @@ public class TextView extends View {
     protected CharSequence text = "";
     protected CharSequence hint;
     protected final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private int color = 0xDE000000, hintColor = 0x61000000, gravity = Gravity.TOP | Gravity.START;
+    private int color = android.content.res.Skin.strong, hintColor = android.content.res.Skin.weak, gravity = Gravity.TOP | Gravity.START;
     private boolean single, allCaps;
     private int maxLines = Integer.MAX_VALUE, minLines = 0, minWidthPx, maxWidthPx = Integer.MAX_VALUE;
     private TextUtils.TruncateAt ellipsize;

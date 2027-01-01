@@ -162,7 +162,7 @@ final class Movie {
             File tmp = new File(c.getFilesDir(), "pelicula.json.tmp");
             try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(json.getBytes(StandardCharsets.UTF_8)); }
             //noinspection ResultOfMethodCallIgnored
-            tmp.renameTo(indexFile(c));
+            Files.replace(tmp, indexFile(c));
         } catch (Exception ignored) { }
     }
 
@@ -215,7 +215,7 @@ final class Movie {
     /** 0..1+ : cuánto del presupuesto usa. */
     static float load(long weight) { return weight / (float) Math.max(1, budget()); }
 
-    static int loadColor(float f) { return f < 0.5f ? 0xFF2FA866 : f < 0.8f ? 0xFFE0A000 : 0xFFD32F2F; }
+    static int loadColor(float f) { return f < 0.5f ? Ui.OK : f < 0.8f ? 0xFFE0A000 : Ui.DANGER; }
 
     // ---------------------------------------------------------------- sonido de la película entera
     /**
