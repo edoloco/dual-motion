@@ -458,7 +458,8 @@ el código no usa `R`).
   `stateChanged`, imágenes y sonidos a pedido (`moImgReq`/`moSndReq`).
 - Teléfono → PC: todo `submit()` de la mesa se manda como `moReq` (no se aplica local; vuelve como `mo`), y
   `moText`/`moEnter`/`moExit`/`moSel`/`moPick`/`moCmd playHere` igual que el extendido. El texto se escribe en el PC.
-- La mesa del PC no guarda autosave ni estado propio; su menú solo tiene conexión, cambiar papel y cerrar.
+- La mesa del PC no guarda autosave ni estado propio; su menú tiene enviar un proyecto, conexión, tema,
+  buscar actualización (solo este teléfono: el PC se actualiza desde su propio ☰), cambiar papel y cerrar.
 
 ## Capas: arrastrar para ordenar y doble toque para renombrar
 - `TimelineView`: arrastrar el **nombre** de una capa (no sus íconos ojo/candado/contorno) la cambia de lugar

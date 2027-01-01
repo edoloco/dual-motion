@@ -3595,12 +3595,13 @@ public final class MotionActivity extends Activity
         if (isMesa()) {
             new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle("Mesa del PC")
-                    .setItems(new String[]{"Enviar un proyecto al PC…", "Conexión con el PC", "Cambiar el papel de este teléfono", "Cerrar DUAL Motion",
-                            "Tema de la interfaz…"}, (d, w) -> {
+                    .setItems(new String[]{"Enviar un proyecto al PC…", "Conexión con el PC", "Tema de la interfaz…", "Buscar actualización",
+                            "Cambiar el papel de este teléfono", "Cerrar DUAL Motion"}, (d, w) -> {
                         if (w == 0) pickProjectForPc();
                         else if (w == 1) connectionDialog();
-                        else if (w == 2) { prefs.edit().remove("role").apply(); LinkService.detach(this); LinkService.stop(this); recreate(); }
-                        else if (w == 4) themeMenu();
+                        else if (w == 2) themeMenu();
+                        else if (w == 3) Updater.check(this);
+                        else if (w == 4) { prefs.edit().remove("role").apply(); LinkService.detach(this); LinkService.stop(this); recreate(); }
                         else askQuit();
                     }).show();
             return;
