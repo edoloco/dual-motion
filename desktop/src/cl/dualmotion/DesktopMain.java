@@ -25,6 +25,8 @@ import javax.swing.UIManager;
  */
 public final class DesktopMain {
     private DesktopMain() { }
+    /** La pantalla abierta (para las pruebas de desktop/test). */
+    static MotionActivity app;
 
     public static void main(String[] args) {
         // la escala de Windows la maneja la app (dp): Java no reescala, así todo se ve nítido
@@ -41,6 +43,8 @@ public final class DesktopMain {
         //noinspection ResultOfMethodCallIgnored
         data.mkdirs();
         Context.defaultDir = data;
+        // un solo programa por carpeta de datos: dos a la vez se pisaban la copia automática y se perdían dibujos
+        if (!Boolean.getBoolean("dm.multi") && !Single.acquire(data, args.length > 0 ? new File(args[0]) : null)) System.exit(0);
         if (System.getProperty("dm.home") == null) {
             try {
                 File jar = new File(DesktopMain.class.getProtectionDomain().getCodeSource().getLocation().toURI());
@@ -63,13 +67,18 @@ public final class DesktopMain {
         Toast.sink = DesktopMain::toast;
         Theme.onApply = DesktopMain::skin;
         Activity.intents = new Intents();
-        // al cerrar: primero terminan los guardados en curso (antes se cortaba el .dmo a medio escribir)
-        Activity.onFinished = () -> new Thread(() -> { Files.awaitWrites(30000); System.exit(0); }, "dm-cerrar").start();
         MotionActivity.desk = !Boolean.getBoolean("dm.phone"); // dm.phone: solo para probar el lado del teléfono en el PC
 
         Intent i = new Intent();
         i.putExtra("role", System.getProperty("dm.role", MotionActivity.SOLO)); // dm.role: solo para pruebas
-        MotionActivity a = new MotionActivity();
+        MotionActivity a = app = new MotionActivity();
+        // al cerrar: primero terminan la copia automática, los .dmo y las preferencias (antes se cortaban a medio escribir)
+        Activity.onFinished = () -> new Thread(() -> {
+            a.awaitDisk(30000);
+            Files.awaitWrites(30000);
+            android.content.JsonPrefs.flushAll();
+            System.exit(0);
+        }, "dm-cerrar").start();
         Dimension s = Toolkit.getDefaultToolkit().getScreenSize();
         a.deskLaunch("DUAL Motion", i, null, new Dimension((int) (s.width * 0.86), (int) (s.height * 0.86)));
         try {
@@ -83,7 +92,20 @@ public final class DesktopMain {
         catch (Throwable ignored) { }
         // abrir un .dmo con doble clic (o arrastrándolo al programa)
         if (args.length > 0 && new File(args[0]).isFile())
-            SwingUtilities.invokeLater(() -> a.deliverResult(Files.REQ_OPEN, Activity.RESULT_OK, new Intent().setData(Uri.fromFile(new File(args[0])))));
+            SwingUtilities.invokeLater(() -> openFile(a, new File(args[0])));
+        // si se abre el programa otra vez, ese segundo deja aquí su pedido y se va (Single)
+        new javax.swing.Timer(500, e -> {
+            if (a.isFinishing()) return; // se está cerrando: el segundo espera y abre él
+            File f = Single.take(Context.defaultDir);
+            if (f == null) return;
+            if ((a.frame().getExtendedState() & java.awt.Frame.ICONIFIED) != 0) a.frame().setExtendedState(java.awt.Frame.MAXIMIZED_BOTH);
+            a.frame().toFront();
+            if (f.isFile()) openFile(a, f);
+        }).start();
+    }
+
+    private static void openFile(MotionActivity a, File f) {
+        a.deliverResult(Files.REQ_OPEN, Activity.RESULT_OK, new Intent().setData(Uri.fromFile(f)));
     }
 
     /** Los controles y diálogos del PC siguen el tema elegido. */

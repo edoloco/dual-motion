@@ -252,6 +252,16 @@ public final class StageView extends View {
 
     public void deleteSelection() {
         validateSel();
+        if (host.st().tool == State.FREE) { // transformación libre: lo elegido es todo lo que está dentro del cuadro
+            cancelGesture();
+            MDoc.Key k = curKey();
+            sel.clear();
+            if (k != null && !k.shapes.isEmpty()) {
+                blocked = false;
+                if (!editable()) return;
+                for (int i = 0; i < k.shapes.size(); i++) sel.add(i);
+            }
+        }
         if (sel.isEmpty()) { Ui.toast(getContext(), "No hay nada seleccionado"); return; }
         JSONObject o = op("del");
         try { o.put("is", new JSONArray(sel)); } catch (JSONException ignored) { }

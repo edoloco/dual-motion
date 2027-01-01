@@ -110,7 +110,7 @@ final class FileXfer {
             part.delete(); return BROKEN; }
         //noinspection ResultOfMethodCallIgnored
         target.delete();
-        return part.renameTo(target) ? DONE : BROKEN;
+        return Files.replace(part, target) ? DONE : BROKEN;
     }
 
     static boolean safeId(String id) { return id != null && id.matches("[a-z0-9]{1,24}"); }

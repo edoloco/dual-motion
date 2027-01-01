@@ -1,0 +1,28 @@
+name: Probar en Windows
+
+# En cada pull request: compila el programa de PC y prueba en un Windows de verdad que no se pierdan dibujos
+# (copia automática, cortes de golpe, cerrar, recuperar). No publica nada.
+
+on:
+  pull_request:
+    paths: ['app/src/**', 'desktop/**', '.github/workflows/prueba-pc.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compilar para PC
+        shell: bash
+        run: ./desktop/build.sh
+      - name: Que no se pierdan dibujos
+        shell: bash
+        run: ./desktop/test/run.sh

@@ -40,6 +40,10 @@ final class Crash {
                     o.write(sw.toString().getBytes(StandardCharsets.UTF_8));
                 }
             } catch (Throwable ignored) { }
+            if (MotionActivity.desk && MotionActivity.visible) { // en el PC un error suelto no cierra el programa: se sigue
+                Notice.problem("error", "Hubo un error, pero tu trabajo sigue aquí: guarda con Ctrl+S");
+                return;
+            }
             if (prev != null) prev.uncaughtException(t, e);
             else System.exit(2);
         });
@@ -63,7 +67,7 @@ final class Crash {
         StringBuilder shortTxt = new StringBuilder();
         for (int i = 0; i < Math.min(lines.length, 14); i++) shortTxt.append(lines[i]).append('\n');
         new AlertDialog.Builder(a, Theme.dialog())
-                .setTitle("La última vez DUAL Motion se cerró por un error")
+                .setTitle(MotionActivity.desk ? "La última vez DUAL Motion tuvo un error" : "La última vez DUAL Motion se cerró por un error")
                 .setMessage("Tu trabajo se recupera solo. Copia este detalle y mándalo para arreglarlo:\n\n" + shortTxt)
                 .setPositiveButton("Copiar detalle", (d, w) -> {
                     ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);

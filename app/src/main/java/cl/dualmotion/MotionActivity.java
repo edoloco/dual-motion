@@ -128,7 +128,13 @@ public final class MotionActivity extends Activity
     private void start(String r) {
         role = r;
         if (EDIT.equals(r)) { setShowWhenLocked(true); setTurnScreenOn(true); }
-        if (!isView() && !isMesa()) { loadMovieOwner(); loadAutosave(); afterSceneLoaded(); }
+        fileDirty = prefs.getBoolean("fileDirty", false); // quedaron cambios sin pasar al archivo
+        if (!isView() && !isMesa()) { adoptPendingSnapshots(); loadMovieOwner(); loadAutosave(); afterSceneLoaded(); }
+        if (desk) {
+            if (prefs.getBoolean("running", false) && hasContent()) Notice.flash("El programa se cerró de golpe: tu trabajo se recuperó");
+            else if (unsaved()) Notice.flash("Se recuperó lo que dejaste sin guardar");
+            prefs.edit().putBoolean("running", true).apply();
+        }
         if (!isEdit() && !isMesa()) restoreState();
         // volvió después de que Android cerrara la app (poca memoria): se sigue en la misma capa y fotograma, y no
         // en el primero (el principal le manda su estado al extendido apenas se conecta)
@@ -609,12 +615,19 @@ public final class MotionActivity extends Activity
         docLabel.setSingleLine(true);
         docLabel.setOnClickListener(v -> { if (st.inSymbol()) exitSymbol(); else openScenes(); });
         head.addView(docLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        connLabel = Ui.label(this, isSolo() ? "Un solo teléfono" : "Buscando el extendido…", 13, 0xFFFFFFFF);
-        connLabel.setOnClickListener(v -> {
-            if (isView() && connected && !stageShown) { askStage(); Ui.toast(this, "Mostrando la mesa en el extendido…"); }
-            else connectionDialog();
-        });
-        head.addView(connLabel);
+        if (desk) { // en el PC, aquí va la barra de notificaciones: qué está haciendo y qué aparato está conectado
+            docLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            noticeBar = new Notice.Bar(this, docLabel.getCurrentTextColor(), this::idleText, this::unsaved, this::dualShown);
+            noticeBar.setOnClickListener(v -> connectionDialog());
+            head.addView(noticeBar, new LinearLayout.LayoutParams(0, dp(28), 2));
+        } else {
+            connLabel = Ui.label(this, isSolo() ? "Un solo teléfono" : "Buscando el extendido…", 13, 0xFFFFFFFF);
+            connLabel.setOnClickListener(v -> {
+                if (isView() && connected && !stageShown) { askStage(); Ui.toast(this, "Mostrando la mesa en el extendido…"); }
+                else connectionDialog();
+            });
+            head.addView(connLabel);
+        }
         if (isView()) {
             TextView front = Ui.label(this, "⇪ Mesa", 13, 0xFFFFFFFF);
             front.setGravity(Gravity.CENTER);
@@ -1895,6 +1908,8 @@ public final class MotionActivity extends Activity
 
     @Override public void onState(boolean on, String info) {
         connected = on;
+        dualName = null; // llega enseguida, con moHi o moPrjHi
+        if (isMesa() && on) send("moHi", "name", Notice.deviceName(this));
         if (desk && isSolo()) { // PC: se conectó (o se fue) un teléfono como mesa
             // se espera un poco: si el teléfono solo viene a mandar un proyecto, no es una mesa
             if (on) ui.postDelayed(() -> {
@@ -1929,11 +1944,17 @@ public final class MotionActivity extends Activity
         if (isMesa() && m.optString("t").startsWith("moPrj")) { if (mesaSync != null) mesaSync.onMessage(m); return; }
         if (desk && m.optString("t").startsWith("moPrj")) { // un teléfono manda o sincroniza un proyecto
             // la mesa del PC manda por su misma conexión: sigue siendo mesa
-            if ("moPrjHi".equals(m.optString("t")) && !m.optBoolean("mesa")) syncPeer = true;
+            if ("moPrjHi".equals(m.optString("t"))) {
+                if (!m.optBoolean("mesa")) syncPeer = true;
+                setDualName(m.optString("dev"));
+            }
             pcSync.onMessage(m);
             return;
         }
         switch (m.optString("t")) {
+            case "moHi": // el aparato que se conectó dice su nombre
+                setDualName(m.optString("name"));
+                break;
             // ---- llegan al principal
             case "mo":
                 if (doc.apply(m)) docChanged();
@@ -2060,6 +2081,33 @@ public final class MotionActivity extends Activity
 
     boolean fileDirtyNow() { return fileDirty; }
 
+    // ---------------------------------------------------------------- barra de notificaciones del PC
+    private Notice.Bar noticeBar;
+    /** Nombre del aparato conectado en modo dual (null si no lo ha dicho). */
+    private String dualName;
+    /** Hora de la última copia automática ("14:32"), o null. */
+    private String autoAt;
+
+    private void setDualName(String n) {
+        if (n == null || n.trim().isEmpty()) return;
+        dualName = n.trim();
+        if (noticeBar != null) noticeBar.refresh();
+    }
+
+    private String dualShown() {
+        return !connected ? null : dualName != null ? dualName : "Dual " + LinkService.peer(); // versión de antes: sin nombre
+    }
+
+    /** ¿Hay trabajo que no está en un archivo .dmo? */
+    private boolean unsaved() { return prefs.getString("docUri", null) == null ? hasContent() : fileDirty; }
+
+    private String idleText() {
+        String auto = autoAt == null ? "" : "Copia automática " + autoAt;
+        if (!unsaved()) return prefs.getString("docUri", null) == null ? "Listo" : "Todo guardado";
+        if (prefs.getString("docUri", null) == null) return (auto.isEmpty() ? "" : auto + " · ") + "Sin archivo: Ctrl+S para guardar";
+        return (auto.isEmpty() ? "" : auto + " · ") + "Hay cambios sin pasar al archivo";
+    }
+
     /** Mesa del PC: el envío de un proyecto que está en curso (por la misma conexión con el PC). */
     PcSync.Phone mesaSync;
 
@@ -2095,7 +2143,7 @@ public final class MotionActivity extends Activity
     }
 
     /** Tras recuperar una copia: queda como trabajo sin guardar (con el aviso del punto). */
-    void markDirtyAfterRecover() { fileDirty = true; refreshDocLabel(); }
+    void markDirtyAfterRecover() { setFileDirty(true); refreshDocLabel(); }
 
     /** Hay algo hecho (dibujos, sonidos o varias escenas): no se puede tirar sin guardar. */
     boolean hasContent() {
@@ -2122,8 +2170,7 @@ public final class MotionActivity extends Activity
         if (isSolo()) {
             doc.replaceWith(nd);
             journalN++;
-            ui.removeCallbacks(snapR);
-            ui.postDelayed(snapR, 300);
+            snapshot(false); // ya: si se sigue dibujando, el diario nuevo no debe mezclarse con el del documento anterior
             clampState();
             docChanged();
             stateChanged(null);
@@ -2184,7 +2231,9 @@ public final class MotionActivity extends Activity
     /** Llegó un archivo de sonido elegido: se importa y se pone en el cabezal (en una capa de sonido). */
     void importSound(Uri u) {
         Ui.toast(this, "Cargando el sonido… (uno de varios minutos puede tardar un rato)");
+        Notice.begin("importar", "Cargando el sonido…");
         Sounds.importUri(this, u, (snd, err) -> {
+            Notice.end("importar", snd == null ? null : "Sonido cargado: " + snd.name);
             if (snd == null) { Ui.toast(this, "No se pudo cargar el sonido: " + err); return; }
             if (!isSolo()) Sounds.sendFile(this, snd.id, snd.ext); // el archivo viaja al otro teléfono antes que las órdenes
             if (soundForTrack) { soundForTrack = false; addTrack(snd); return; }
@@ -2322,6 +2371,7 @@ public final class MotionActivity extends Activity
             android.media.MediaRecorder r = recorder;
             recorder = null;
             recStop = null;
+            Notice.end("voz", null);
             long ms = System.currentTimeMillis() - t0[0];
             boolean ok = true;
             try { r.stop(); } catch (Exception e) { ok = false; } // demasiado corta: no hay nada
@@ -2371,6 +2421,7 @@ public final class MotionActivity extends Activity
                 return;
             }
             recorder = r;
+            Notice.begin("voz", "Grabando voz…");
             recStop = () -> finish.accept(true);
             t0[0] = System.currentTimeMillis();
             prefs.edit().putBoolean("recPlay", play.isChecked()).putBoolean("recHear", hear.isChecked()).apply();
@@ -2408,7 +2459,9 @@ public final class MotionActivity extends Activity
     void importImage(Uri u) {
         if (Images.looksGif(this, u)) { importGif(u); return; }
         Ui.toast(this, "Cargando la imagen…");
+        Notice.begin("importar", "Cargando la imagen…");
         Images.importUri(this, u, (im, err) -> {
+            Notice.end("importar", im == null ? null : "Imagen cargada: " + im.name);
             if (im == null) { Ui.toast(this, "No se pudo cargar la imagen: " + err); return; }
             whenReady(() -> {
                 if (isView()) Images.sendFile(this, im.id, im.ext);
@@ -2485,7 +2538,9 @@ public final class MotionActivity extends Activity
      */
     private void importGif(final Uri u) {
         Ui.toast(this, "Leyendo el GIF…");
+        Notice.begin("importar", "Leyendo el GIF…");
         Images.importGif(this, u, (frames, delays, name, err) -> {
+            Notice.end("importar", frames == null ? null : "GIF cargado: " + name);
             if (frames == null) { Ui.toast(this, "No se pudo cargar el GIF: " + err); return; }
             whenReady(() -> gifReady(frames, delays, name));
         });
@@ -2636,6 +2691,7 @@ public final class MotionActivity extends Activity
         final java.util.function.BiConsumer<String, String> show = (text, key) -> ui.post(() -> {
             if (over[0]) return;
             t.setText(text);
+            Notice.begin("exportar", "Exportando video · " + text);
             what[0] = text;
             if (!key.equals(lastKey[0])) { lastKey[0] = key; changed[0] = System.currentTimeMillis(); }
         });
@@ -2702,6 +2758,7 @@ public final class MotionActivity extends Activity
             @Override public void finished(Uri uri, String error) {
                 ui.post(() -> {
                     over[0] = true;
+                    Notice.end("exportar", uri == null ? null : "Video exportado");
                     try { dlg.dismiss(); } catch (Exception ignored) { }
                     if (uri == null) {
                         // una copia de escena dañada no debe quedar: la próxima vez se trae de nuevo
@@ -2718,7 +2775,7 @@ public final class MotionActivity extends Activity
             if (!connected) { over[0] = true; try { dlg.dismiss(); } catch (Exception ignored) { } Ui.toast(this, "Sin conexión con el extendido (ahí están las escenas)"); return; }
             show.accept("Trayendo las escenas del extendido…", "fetch");
         }
-        dlg.setOnDismissListener(d -> over[0] = true);
+        dlg.setOnDismissListener(d -> { over[0] = true; Notice.end("exportar", null); });
         withScenes(new ArrayList<>(mv.order), true, () -> { if (dlg.isShowing()) Export.startMovie(this, mv, doc, files, name, lis); });
     }
 
@@ -2781,7 +2838,9 @@ public final class MotionActivity extends Activity
         if (base.endsWith(".dmo")) base = base.substring(0, base.length() - 4);
         final String name = base + " - fotograma " + (f + 1) + " " + new java.text.SimpleDateFormat("yyyy-MM-dd HHmmss", Locale.US).format(new java.util.Date());
         Ui.toast(this, "Exportando el fotograma " + (f + 1) + "…");
+        Notice.begin("png", "Exportando el fotograma " + (f + 1) + "…");
         Export.png(this, doc, f, scale, clear, name, (uri, err) -> {
+            Notice.end("png", uri == null ? null : "Imagen exportada");
             if (uri == null) { Ui.toast(this, "No se pudo exportar la imagen: " + err); return; }
             new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle("Imagen lista")
@@ -3575,6 +3634,7 @@ public final class MotionActivity extends Activity
                                     .setMessage("¿Empezar una película nueva? Lo que tienes abierto queda en "
                                             + "☰ › Recuperar trabajo sin guardar (y lo guardado en archivos .dmo no se toca).")
                                     .setPositiveButton("Nuevo", (a, b) -> {
+                                        saveFileNow(true); // lo último, a su archivo
                                         Files.backupNow(this, "nuevo"); // queda en ☰ › Recuperar trabajo
                                         prefs.edit().remove("docUri").remove("docName").apply();
                                         sceneReq(sa("newMovie"));
@@ -3624,7 +3684,42 @@ public final class MotionActivity extends Activity
     }
 
     // ================================================================ cerrar
+    private AlertDialog quitDlg;
+    /** Se eligió "Guardar" al cerrar: apenas quede guardado, se cierra. */
+    private boolean quitAfterSave;
+
+    /** La X de la ventana del PC (la llama Activity en el escritorio): si falta guardar algo, pregunta. */
+    protected void requestClose() {
+        if (role == null || (!unsaved() && Notice.running() == null)) { quit(true); return; }
+        askQuit();
+    }
+
+    /** PC: Guardar / No guardar / Cancelar. */
+    private void askQuitDesk() {
+        if (quitDlg != null && quitDlg.isShowing()) return;
+        String job = Notice.running(), name = prefs.getString("docUri", null) == null ? null : prefs.getString("docName", null);
+        String warn = job == null ? "" : "Ojo: todavía está en curso «" + job + "» y se va a cortar.\n\n";
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Theme.dialog())
+                .setNegativeButton("Cancelar", null);
+        if (unsaved()) b.setTitle(name == null ? "¿Guardar tu trabajo antes de cerrar?" : "¿Guardar los cambios en «" + name + "»?")
+                .setMessage(warn + "Si no guardas, el archivo no cambia, pero la copia automática queda y vas a ver tu trabajo "
+                        + "la próxima vez que abras DUAL Motion.")
+                .setNeutralButton("No guardar", (d, w) -> { skipFileSave = true; quit(true); })
+                .setPositiveButton("Guardar", (d, w) -> { quitAfterSave = true; Files.save(this, false); });
+        else b.setTitle("Cerrar DUAL Motion").setMessage(warn + "Tu trabajo está guardado.")
+                .setPositiveButton("Cerrar", (d, w) -> quit(true));
+        quitDlg = b.show();
+    }
+
+    /** Files: terminó (ok) o se canceló un guardado pedido a mano. */
+    void saveFinished(boolean ok) {
+        boolean q = quitAfterSave;
+        quitAfterSave = false;
+        if (q && ok) quit(true);
+    }
+
     private void askQuit() {
+        if (desk) { askQuitDesk(); return; }
         new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Cerrar DUAL Motion")
                 .setMessage(isSolo() ? "Tu trabajo queda guardado." : "Se cierra en los dos teléfonos. Tu trabajo queda guardado en el extendido.")
@@ -3640,6 +3735,7 @@ public final class MotionActivity extends Activity
         if (role != null) saveFileNow(true);
         if (tell && !isSolo()) send("moQuit");
         LinkService.detach(this);
+        if (desk) prefs.edit().putBoolean("running", false).apply();
         if (!isSolo()) ui.postDelayed(() -> LinkService.stop(getApplicationContext()), tell ? 600 : 0);
         finishAndRemoveTask();
     }
@@ -5164,6 +5260,8 @@ public final class MotionActivity extends Activity
     // ---------------------------------------------------------------- abrir un .dmo con escenas
     /** Lo abierto desde un archivo: la película entera (sus escenas ya quedaron en una carpeta aparte). */
     void loadOpened(Files.Opened o) {
+        if (unsaved() && hasContent()) Notice.flash("Lo que tenías abierto quedó en ☰ › Recuperar trabajo sin guardar");
+        saveFileNow(true); // los últimos cambios, a su archivo
         Files.backupNow(this, "abrir"); // lo que estaba abierto no se pierde (☰ › Recuperar trabajo)
         JSONObject idx = o.movie;
         if (idx == null) { // archivo de antes (una sola escena)
@@ -5181,7 +5279,7 @@ public final class MotionActivity extends Activity
             if (old != null) for (File f : old) //noinspection ResultOfMethodCallIgnored
                 f.delete();
             if (fs != null) for (File f : fs) //noinspection ResultOfMethodCallIgnored
-                f.renameTo(new File(Movie.dir(this), f.getName()));
+                Files.replace(f, new File(Movie.dir(this), f.getName()));
             adoptOwner(m.toJson());
             loadDoc(o.doc);
             return;
@@ -5233,7 +5331,8 @@ public final class MotionActivity extends Activity
         if (isView()) return;
         String op = o.optString("op");
         lastOpAt = android.os.SystemClock.uptimeMillis();
-        if ("load".equals(op) || "new".equals(op)) { journalN++; ui.removeCallbacks(snapR); ui.postDelayed(snapR, 300); return; }
+        if ("load".equals(op)) { journalN++; snapshot(false); return; } // ya, antes de que se sume algo al diario viejo
+        if ("new".equals(op)) { journalN++; return; } // newMovieOwner toma la foto, cuando la escena ya tiene nombre
         final String line = o.toString();
         final int g = jgen;
         journalN++;
@@ -5251,6 +5350,7 @@ public final class MotionActivity extends Activity
             } catch (Exception ignored) { }
         });
         if (journalN >= 400 || "undo".equals(op) || "redo".equals(op)) { ui.removeCallbacks(snapR); ui.postDelayed(snapR, 2500); }
+        else if (desk && journalN == 1) ui.postDelayed(snapR, snapMs < 300 ? 5000 : 60000); // en el PC, seguido (menos si pesa mucho)
     }
 
     /** Foto completa cuando no se está dibujando (si se sigue dibujando, espera; con muchísimas órdenes, igual). */
@@ -5276,9 +5376,18 @@ public final class MotionActivity extends Activity
         if (cs != null) { Movie.fill(cs, doc); cs.name = doc.scene; cs.rev++; warnIfHeavy(cs); }
         final String index = movie.toJson().toString();
         sendProj();
+        if (desk) Notice.begin("auto", "Guardando copia automática…");
         java.util.concurrent.Future<?> f = disk.submit(() -> {
-            writeAutosave(cap, target);
+            long t0 = android.os.SystemClock.uptimeMillis();
+            final boolean ok = writeAutosave(cap, target);
+            snapMs = android.os.SystemClock.uptimeMillis() - t0;
+            if (desk) ui.post(() -> {
+                if (ok) autoAt = new java.text.SimpleDateFormat("HH:mm", Locale.US).format(new java.util.Date());
+                Notice.problem("auto", ok ? null : "No se pudo guardar la copia automática (¿disco lleno?)");
+                Notice.end("auto", null);
+            });
             Movie.saveIndex(this, index);
+            if (!ok) return; // la foto no quedó: los diarios son lo único que hay, no se borran
             if (journalW != null && journalWGen < ng) {
                 try { journalW.close(); } catch (Exception ignored) { }
                 journalW = null; journalWGen = -1;
@@ -5290,16 +5399,54 @@ public final class MotionActivity extends Activity
     }
 
     /** Escribe la foto de corrido (en el hilo de disco): nunca arma el documento entero como texto. */
-    private void writeAutosave(DocIO.Capture cap, File target) {
+    private boolean writeAutosave(DocIO.Capture cap, File target) {
         try {
             File tmp = new File(target.getPath() + ".tmp");
-            try (java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
-                    new FileOutputStream(tmp), StandardCharsets.UTF_8), 1 << 16)) {
+            try (FileOutputStream o = new FileOutputStream(tmp);
+                 java.io.Writer w = new java.io.BufferedWriter(new java.io.OutputStreamWriter(o, StandardCharsets.UTF_8), 1 << 16)) {
                 cap.writeTo(w);
+                w.flush();
+                o.getFD().sync(); // en el disco de verdad antes de reemplazar (corte de luz)
             }
-            //noinspection ResultOfMethodCallIgnored
-            tmp.renameTo(target);
-        } catch (Throwable ignored) { }
+            return Files.replace(tmp, target);
+        } catch (Throwable e) { return false; }
+    }
+
+    /** Cuánto tardó la última foto en escribirse (ms). */
+    private volatile long snapMs;
+
+    /**
+     * Fotos que quedaron escritas enteras pero sin reemplazar a la anterior (en Windows, las versiones de antes no
+     * lograban reemplazar un archivo que ya existía): si son más nuevas, pasan a ser la buena. Se corre al abrir.
+     */
+    private void adoptPendingSnapshots() {
+        File idx = Movie.indexFile(this), it = new File(idx.getPath() + ".tmp");
+        if (it.isFile()) {
+            try { if (new JSONObject(readText(it)).optJSONArray("scenes") != null) Files.replace(it, idx); } catch (Throwable ignored) { }
+        }
+        File[] fs = Movie.dir(this).listFiles((d, n) -> n.endsWith(".json.tmp"));
+        if (fs != null) for (File t : fs) {
+            File f = new File(t.getPath().substring(0, t.getPath().length() - 4));
+            int nt = snapGen(t);
+            if (nt >= 0 && nt > snapGen(f)) Files.replace(t, f);
+        }
+    }
+
+    /** Número de la foto que hay en f, o -1 si no está o no está entera. */
+    private static int snapGen(File f) {
+        if (!f.isFile()) return -1;
+        try (java.io.Reader r = new java.io.InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
+            return new MDoc().loadStream(r).optInt("_jgen", 0);
+        } catch (Throwable e) { return -1; }
+    }
+
+    private static String readText(File f) throws java.io.IOException {
+        return new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+    }
+
+    /** Al salir: espera a que termine de escribirse lo que está en la fila del disco. */
+    void awaitDisk(long ms) {
+        try { disk.submit(() -> { }).get(ms, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Exception ignored) { }
     }
 
     /** Números de los diarios que hay en la carpeta, de menor a mayor. */
@@ -5352,31 +5499,40 @@ public final class MotionActivity extends Activity
 
     private void markFileDirty() {
         if (isEdit()) return;
-        fileDirty = true;
+        setFileDirty(true);
         fileSeq++;
         ui.removeCallbacks(fileR);
         if (autoFile() && prefs.getString("docUri", null) != null) ui.postDelayed(fileR, 6000);
     }
 
+    /** Se recuerda entre sesiones: al volver a abrir se sabe si faltaba pasar algo al archivo. */
+    private void setFileDirty(boolean d) {
+        if (fileDirty == d) return;
+        fileDirty = d;
+        prefs.edit().putBoolean("fileDirty", d).apply();
+    }
+
     private final Runnable fileR = () -> saveFileNow(false);
+    /** Se eligió cerrar sin guardar: no se toca el archivo. */
+    private boolean skipFileSave;
 
     private boolean fileSaving;
 
     private void saveFileNow(boolean leaving) {
         ui.removeCallbacks(fileR);
-        if (!fileDirty || !autoFile() || prefs.getString("docUri", null) == null) return;
+        if (skipFileSave || !fileDirty || !autoFile() || prefs.getString("docUri", null) == null) return;
         if (!leaving && (playing || fileSaving)) { ui.postDelayed(fileR, 3000); return; }
         final long seq = fileSeq;
         fileSaving = true;
         Files.autoWrite(this, ok -> {
             fileSaving = false;
-            if (ok && seq == fileSeq) { fileDirty = false; refreshDocLabel(); }
+            if (ok && seq == fileSeq) { setFileDirty(false); refreshDocLabel(); }
             else if (!ok) ui.postDelayed(fileR, 30000); // quizás el archivo se movió: se reintenta más tarde
         });
     }
 
     /** Lo llama Files al guardar a mano. */
-    void savedToFile() { fileDirty = false; ui.removeCallbacks(fileR); refreshDocLabel(); }
+    void savedToFile() { setFileDirty(false); ui.removeCallbacks(fileR); refreshDocLabel(); }
 
     private void refreshDocLabel() {
         if (docLabel == null) return;
@@ -5387,6 +5543,7 @@ public final class MotionActivity extends Activity
         if (Y != null) for (State.Level v : st.chain()) { MDoc.Symbol Z = doc.symbol(v.sym); trail.append("  ›  ◈ ").append(Z == null ? "?" : Z.name); }
         docLabel.setText(Y != null ? "🎬 " + doc.scene + trail + "   ↩"
                 : "🎬 " + doc.scene + " ▾  ·  " + (file == null ? "Sin guardar" : file) + mark);
+        if (noticeBar != null) noticeBar.refresh();
     }
 
     private void saveState() {
