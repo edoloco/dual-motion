@@ -76,7 +76,9 @@ vacío.
   fondo blanco o transparente. Dentro de un símbolo se exporta la escena en `st.rootFrame()`. Las imágenes se
   cargan en segundo plano, se dibuja en el hilo de la pantalla y se guarda en segundo plano en Imágenes ›
   DUAL Motion (`publishStream`, compartido con el MP4).
-- `Ui` — cristal blanco con verde, panel naranja, botones de símbolo (nombre al mantener), íconos de herramientas.
+- `Ui` — los colores de la interfaz (variables del tema), paneles, botones de símbolo (nombre al mantener), íconos de herramientas.
+- `Theme` — temas de la interfaz (☰ › Tema de la interfaz): **chronOS** (el original), **formal** (gris) y **oscuro pro**
+  (gris oscuro con azul). Cada equipo recuerda el suyo (pref `tema`). Ver "Temas de la interfaz".
 
 ## Sincronía (igual que DUAL-Draw)
 
@@ -423,6 +425,16 @@ el código no usa `R`).
 ## Papel cebolla
 - `Render.onionLayer`: la cebolla de cada capa se dibuja justo antes que la capa (encima de las de abajo), en
   `draw` y en los tres trozos del caché. Antes iba toda debajo de todas las capas y un fondo pintado la tapaba.
+
+## Temas de la interfaz
+- `Theme.apply` pone los colores en las variables de `Ui` y `MotionActivity.useTheme` arma de nuevo la pantalla sin tocar
+  el documento (`StageView.takeFrom` pasa a la mesa nueva la vista, lo elegido y la pluma a medias).
+- Color nuevo de la interfaz: una variable en `Ui` con su valor en los tres bloques de `Theme`. No escribir `0x…` a mano
+  ni copiar `Ui.X` a una constante. `FILL`/`GREEN` = fondo con letra blanca; `LINK`/`ORANGE` = letra o línea sobre panel;
+  sobre `WORK` va siempre letra blanca. Lo que se dibuja sobre el escenario usa `BLUE`, `RED` y `MARK`, iguales en todos.
+- Diálogos: `new AlertDialog.Builder(ctx, Theme.dialog())`, nunca un estilo fijo de Android.
+- Android: estilos `TemaFormal`, `TemaOscuro`, `Dialogo…` en `styles.xml`. PC: los controles y diálogos leen
+  `android.content.res.Skin`, que llena `DesktopMain.skin()`; `desktop/src/cl/dualmotion/R.java` nombra los estilos.
 
 ## Programa para Windows (`desktop/`)
 - El mismo código de Android corre en el PC **sin cambios**: `desktop/src/android/**` reimplementa en Java2D/Swing las

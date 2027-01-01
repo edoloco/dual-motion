@@ -67,14 +67,14 @@ public class Spinner extends AdapterView<SpinnerAdapter> {
     @Override protected void onDraw(Canvas c) {
         float d = getResources().getDisplayMetrics().density;
         Object it = getSelectedItem();
-        p.setColor(0xDE000000);
+        p.setColor(android.content.res.Skin.strong);
         p.setStyle(Paint.Style.FILL);
         Paint.FontMetrics fm = p.getFontMetrics();
         if (it != null) c.drawText(String.valueOf(it), getPaddingLeft(), (getHeight() - fm.ascent - fm.descent) / 2f, p);
         Path a = new Path();
         float ax = getWidth() - 18 * d, ay = getHeight() / 2f;
         a.moveTo(ax - 5 * d, ay - 2.5f * d); a.lineTo(ax + 5 * d, ay - 2.5f * d); a.lineTo(ax, ay + 3.5f * d); a.close();
-        p.setColor(0x8A000000);
+        p.setColor(android.content.res.Skin.medium);
         c.drawPath(a, p);
         c.drawRect(getPaddingLeft(), getHeight() - 2 * d, getWidth() - 4 * d, getHeight() - d, p);
     }

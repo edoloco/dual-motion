@@ -11,7 +11,7 @@ public class RadioButton extends CompoundButton {
         float d = getResources().getDisplayMetrics().density, r = 9 * d, cx = 8 * d + r, cy = getHeight() / 2f;
         bp.setStyle(Paint.Style.STROKE);
         bp.setStrokeWidth(2 * d);
-        bp.setColor(checked ? 0xFF2FA866 : 0x8A000000);
+        bp.setColor(checked ? android.content.res.Skin.accent : android.content.res.Skin.medium);
         c.drawCircle(cx, cy, r - d, bp);
         if (checked) {
             bp.setStyle(Paint.Style.FILL);

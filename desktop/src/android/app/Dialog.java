@@ -132,7 +132,7 @@ public class Dialog implements DialogInterface {
     static final class Decor extends FrameLayout implements View.RootHost {
         private final Dialog dlg;
         private boolean pending;
-        Decor(Context c, Dialog d) { super(c); dlg = d; setRootHost(this); setBackgroundColor(0xFFFAFAFA); }
+        Decor(Context c, Dialog d) { super(c); dlg = d; setRootHost(this); setBackgroundColor(android.content.res.Skin.dialog); }
         @Override public void scheduleLayout() {
             if (pending) return;
             pending = true;

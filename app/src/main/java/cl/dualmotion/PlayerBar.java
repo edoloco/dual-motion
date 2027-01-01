@@ -35,7 +35,6 @@ public final class PlayerBar extends View {
         java.util.List<MDoc.Layer> layers();
     }
 
-    static final int RED = 0xFFFF0033, CARD = 0xFF2A2A2A, BG = 0xFF141414;
     private static final int B_FIRST = 0, B_PREV = 1, B_PLAY = 2, B_NEXT = 3, B_LAST = 4, B_FPS = 5, B_LOOP = 6, B_ONION = 7;
 
     private final Host host;
@@ -106,13 +105,13 @@ public final class PlayerBar extends View {
         int f = host.shownFrame(), len = host.playing() ? d.length() : MDoc.length(host.layers());
         r.set(0, 0, w, h);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(BG);
+        p.setColor(Ui.PL_BG);
         c.drawRoundRect(r, h / 2f, h / 2f, p);
 
         for (int i = 0; i <= B_LAST; i++) {
             RectF b = btn[i];
             if (b.left < -1000) continue; // escondido (teléfono parado)
-            p.setColor(i == B_PLAY ? (pressed == i ? 0xFFCC0029 : RED) : (pressed == i ? 0xFF3D3D3D : CARD));
+            p.setColor(i == B_PLAY ? (pressed == i ? Ui.PL_PLAY_DOWN : Ui.PL_PLAY) : (pressed == i ? Ui.PL_DOWN : Ui.PL_CARD));
             c.drawCircle(b.centerX(), b.centerY(), b.width() / 2, p);
             icon(c, i, b);
         }
@@ -133,12 +132,12 @@ public final class PlayerBar extends View {
 
         // barra de avance
         float cy = track.centerY();
-        p.setColor(0xFF4A4A4A);
+        p.setColor(Ui.PL_TRACK);
         r.set(track.left, cy - 2 * dp, track.right, cy + 2 * dp);
         c.drawRoundRect(r, 2 * dp, 2 * dp, p);
         float pos = len <= 1 ? 0 : Math.min(1, f / (float) (len - 1));
         float px = track.left + pos * track.width();
-        p.setColor(RED);
+        p.setColor(Ui.PL_PLAY);
         r.set(track.left, cy - 2 * dp, px, cy + 2 * dp);
         c.drawRoundRect(r, 2 * dp, 2 * dp, p);
         // marcas de los fotogramas clave de la capa actual
@@ -151,12 +150,12 @@ public final class PlayerBar extends View {
                 c.drawCircle(kx, cy, 1.8f * dp, p);
             }
         }
-        p.setColor(RED);
+        p.setColor(Ui.PL_PLAY);
         c.drawCircle(px, cy, (seeking ? 9 : 7) * dp, p);
 
         // velocidad
         RectF b = btn[B_FPS];
-        p.setColor(pressed == B_FPS ? 0xFF3D3D3D : CARD);
+        p.setColor(pressed == B_FPS ? Ui.PL_DOWN : Ui.PL_CARD);
         c.drawRoundRect(b, b.height() / 2, b.height() / 2, p);
         tp.setColor(0xFFFFFFFF);
         String fs = d.fps + " fps";
@@ -165,11 +164,11 @@ public final class PlayerBar extends View {
         // repetir y papel cebolla (encendidos en rojo)
         boolean lp = host.loop(), on = host.st().onion;
         b = btn[B_LOOP];
-        p.setColor(pressed == B_LOOP ? 0xFF3D3D3D : CARD);
+        p.setColor(pressed == B_LOOP ? Ui.PL_DOWN : Ui.PL_CARD);
         c.drawCircle(b.centerX(), b.centerY(), b.width() / 2, p);
-        loopIcon(c, b, lp ? RED : 0xFF9E9E9E);
+        loopIcon(c, b, lp ? Ui.PL_PLAY : 0xFF9E9E9E);
         b = btn[B_ONION];
-        p.setColor(pressed == B_ONION ? 0xFF3D3D3D : CARD);
+        p.setColor(pressed == B_ONION ? Ui.PL_DOWN : Ui.PL_CARD);
         c.drawCircle(b.centerX(), b.centerY(), b.width() / 2, p);
         onionIcon(c, b, on);
     }

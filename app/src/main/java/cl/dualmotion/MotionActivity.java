@@ -114,6 +114,7 @@ public final class MotionActivity extends Activity
         savedSt = b == null ? null : b.getString("dmSt");
         Crash.install(this);
         prefs = getSharedPreferences("dm", MODE_PRIVATE);
+        Theme.apply(this, Theme.saved(prefs)); // antes de armar la pantalla
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowManager.LayoutParams wlp = getWindow().getAttributes();
         wlp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -163,7 +164,7 @@ public final class MotionActivity extends Activity
         }
         if (isEdit() && !android.provider.Settings.canDrawOverlays(this) && !prefs.getBoolean("overlayAsked", false)) {
             prefs.edit().putBoolean("overlayAsked", true).apply();
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle("Mesa automática")
                     .setMessage("Para que la mesa de trabajo aparezca sola cuando abras DUAL Motion en el principal, "
                             + "Android pide permitir \"Mostrar sobre otras apps\" para DUAL Motion en este teléfono.")
@@ -192,7 +193,7 @@ public final class MotionActivity extends Activity
                         + "y \"Mostrar en pantalla de bloqueo\".\n• Xiaomi: activa el Inicio automático.\n"
                         + "• Ahorro de batería de la app: Sin restricciones.\n" : "")
                 + "\nSi aun así no aparece, en el extendido sale un aviso de DUAL Motion para tocar.";
-        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Permisos para la mesa").setMessage(msg)
                 .setNegativeButton("Cerrar", null);
         b.setPositiveButton(mi ? "Otros permisos" : "Mostrar sobre otras apps", (d, w) -> {
@@ -452,7 +453,7 @@ public final class MotionActivity extends Activity
         TextView a = Ui.label(this, title, 20, orange ? 0xFFFFFFFF : Ui.INK);
         a.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         a.setGravity(Gravity.CENTER);
-        TextView b = Ui.label(this, sub, 13, orange ? 0xFFFFFFFF : 0xFF555555);
+        TextView b = Ui.label(this, sub, 13, orange ? 0xFFFFFFFF : Ui.INK2);
         b.setGravity(Gravity.CENTER);
         c.addView(a);
         c.addView(b);
@@ -461,6 +462,32 @@ public final class MotionActivity extends Activity
         lp.setMargins(dp(8), 0, dp(8), 0);
         c.setLayoutParams(lp);
         return c;
+    }
+
+    // ================================================================ tema de la interfaz
+    private void themeMenu() {
+        String[] it = new String[Theme.NAMES.length];
+        for (int i = 0; i < it.length; i++) it[i] = (i == Theme.current ? "● " : "○ ") + Theme.NAMES[i] + "  ·  " + Theme.HINTS[i];
+        new AlertDialog.Builder(this, Theme.dialog()).setTitle("Tema de la interfaz")
+                .setItems(it, (d, w) -> useTheme(w))
+                .setNegativeButton("Cerrar", null).show();
+    }
+
+    /** Cambia el tema y arma de nuevo la pantalla; el documento, lo elegido y el deshacer siguen como estaban. */
+    private void useTheme(int t) {
+        if (t == Theme.current) return;
+        if (playing) stopHere();
+        Theme.save(prefs, t);
+        Theme.apply(this, t);
+        StageView old = stage;
+        scenesLayer = null; // se arma al abrirlo
+        scenesBody = null;
+        if (isEdit() || isMesa()) buildEdit(); else buildMain();
+        if (old != null && stage != null) stage.takeFrom(old);
+        keepClearOfCutout(root);
+        hideBars();
+        if (tl != null) ui.post(() -> tl.ensureVisible(st.frame));
+        refreshAll();
     }
 
     // ================================================================ armar pantallas
@@ -801,7 +828,7 @@ public final class MotionActivity extends Activity
             boolean sel = (i == 1) == on;
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(15));
-            g.setColor(sel ? 0xFFFFFFFF : 0x33FFFFFF);
+            g.setColor(sel ? Ui.PAPER : 0x33FFFFFF);
             tabs[i].setBackground(g);
             tabs[i].setTextColor(sel ? Ui.INK : 0xFFFFFFFF);
         }
@@ -867,7 +894,7 @@ public final class MotionActivity extends Activity
         bucketBox.setPadding(0, dp(8), 0, 0);
         LinearLayout r1 = new LinearLayout(this);
         r1.setGravity(Gravity.CENTER_VERTICAL);
-        tolL = Ui.label(this, "", 12, 0xFF555555);
+        tolL = Ui.label(this, "", 12, Ui.INK2);
         r1.addView(tolL, new LinearLayout.LayoutParams(0, -2, 1));
         addBtn(r1, "−", "Menos tolerancia: solo el mismo color exacto", () -> setFillOpts(st.tol - 8, st.gap, st.fillAll));
         addBtn(r1, "+", "Más tolerancia: acepta colores parecidos", () -> setFillOpts(st.tol + 8, st.gap, st.fillAll));
@@ -875,7 +902,7 @@ public final class MotionActivity extends Activity
         LinearLayout r2 = new LinearLayout(this);
         r2.setGravity(Gravity.CENTER_VERTICAL);
         r2.setPadding(0, dp(4), 0, 0);
-        gapL = Ui.label(this, "", 12, 0xFF555555);
+        gapL = Ui.label(this, "", 12, Ui.INK2);
         r2.addView(gapL, new LinearLayout.LayoutParams(0, -2, 1));
         addBtn(r2, "−", "Cerrar huecos más chicos", () -> setFillOpts(st.tol, st.gap - 1, st.fillAll));
         addBtn(r2, "+", "Cerrar huecos más grandes entre las líneas", () -> setFillOpts(st.tol, st.gap + 1, st.fillAll));
@@ -896,7 +923,7 @@ public final class MotionActivity extends Activity
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, dp(8), 0, 0);
-        box.addView(Ui.label(this, title, 12, 0xFF555555));
+        box.addView(Ui.label(this, title, 12, Ui.INK2));
         TextView[] btns = new TextView[names.length];
         LinearLayout row = null;
         for (int i = 0; i < names.length; i++) {
@@ -1004,7 +1031,7 @@ public final class MotionActivity extends Activity
         for (int i = 0; i < opts.length; i++)
             items[i] = opts[i] + " fotogramas por segundo" + (opts[i] == doc.fps ? "   ✓" : "")
                     + (opts[i] == 12 ? "  (dibujo animado clásico)" : opts[i] == 24 ? "  (cine)" : "");
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Velocidad")
                 .setItems(items, (d, w) -> setFps(opts[w]))
                 .show();
@@ -1029,7 +1056,7 @@ public final class MotionActivity extends Activity
         });
         t.setOnLongClickListener(v -> {
             String a = blank ? "○" : "●", name = blank ? "clave vacío" : "fotograma clave";
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle(blank ? "Fotograma clave vacío" : "Fotograma clave")
                     .setItems(new String[]{a + "   Insertar " + name + " aquí", a + "→  Insertar " + name + " en el fotograma siguiente"},
                             (d, w) -> { prefs.edit().putBoolean(pref, w == 1).apply(); refreshKeyButtons(); })
@@ -1105,8 +1132,8 @@ public final class MotionActivity extends Activity
             widthChips[i].setText(String.valueOf(w[i]));
             widthChips[i].setTextColor(on ? 0xFFFFFFFF : Ui.INK);
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-            g.setColor(on ? Ui.GREEN : 0x14000000);
-            g.setCornerRadius(dp(10));
+            g.setColor(on ? Ui.GREEN : Ui.CHIP);
+            g.setCornerRadius(dp(Ui.R_BTN));
             widthChips[i].setBackground(g);
         }
     }
@@ -1119,9 +1146,9 @@ public final class MotionActivity extends Activity
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), 0);
-        box.addView(Ui.label(this, "Grosor para este botón (1 a 40). Viene con el grosor que usas ahora.", 13, 0xFF555555));
+        box.addView(Ui.label(this, "Grosor para este botón (1 a 40). Viene con el grosor que usas ahora.", 13, Ui.INK2));
         box.addView(e);
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Cambiar grosor predeterminado").setView(box)
                 .setPositiveButton("Guardar", (d, w) -> {
                     int v;
@@ -1154,7 +1181,7 @@ public final class MotionActivity extends Activity
             final RectF box = new RectF();
             @Override protected void onDraw(Canvas c) {
                 stageP.setColor(0xFFFFFFFF);
-                bg.setColor(0xFFB0B0B0);
+                bg.setColor(Ui.MINI);
                 box.set(0, 0, getWidth(), getHeight());
                 c.drawRoundRect(box, dp(8), dp(8), bg);
                 box.inset(dp(4), dp(4));
@@ -1165,7 +1192,7 @@ public final class MotionActivity extends Activity
         col.addView(mini, new LinearLayout.LayoutParams(-1, dp(104)));
         col.addView(buildSoundBox());
 
-        selLabel = Ui.label(this, "", 12, 0xFF555555);
+        selLabel = Ui.label(this, "", 12, Ui.INK2);
         selLabel.setPadding(0, dp(4), 0, dp(6));
         col.addView(selLabel);
 
@@ -1191,7 +1218,7 @@ public final class MotionActivity extends Activity
 
         palette = new Palette(this);
         col.addView(palette, lpMargins(-1, dp(84), 0, dp(8), 0, 0));
-        TextView palHint = Ui.label(this, "Mantén presionado un color para editarlo · fila de abajo: Mis colores", 10, 0xFF888888);
+        TextView palHint = Ui.label(this, "Mantén presionado un color para editarlo · fila de abajo: Mis colores", 10, Ui.INK3);
         col.addView(palHint);
         col.addView(buildBucketBox());
         brushBox = modeBox("Modo del pincel", Brush.BRUSH_MODES, true);
@@ -1199,7 +1226,7 @@ public final class MotionActivity extends Activity
         eraseBox = modeBox("Modo del borrador", Brush.ERASE_MODES, false);
         col.addView(eraseBox);
 
-        widthLabel = Ui.label(this, "", 12, 0xFF555555);
+        widthLabel = Ui.label(this, "", 12, Ui.INK2);
         widthLabel.setPadding(0, dp(8), 0, 0);
         col.addView(widthLabel);
         widthBar = new SeekBar(this);
@@ -1234,7 +1261,7 @@ public final class MotionActivity extends Activity
         col.addView(edit2);
 
         // ---- símbolo gráfico
-        TextView symT = Ui.label(this, "Símbolo gráfico", 12, 0xFF555555);
+        TextView symT = Ui.label(this, "Símbolo gráfico", 12, Ui.INK2);
         symT.setPadding(0, dp(12), 0, dp(4));
         col.addView(symT);
         toSymBtn = Ui.sym(this, "◈  Convertir en símbolo", "Convierte lo seleccionado en un símbolo gráfico", () -> cmd("toSym"));
@@ -1242,7 +1269,7 @@ public final class MotionActivity extends Activity
         col.addView(toSymBtn, new LinearLayout.LayoutParams(-1, dp(40)));
         symBox = new LinearLayout(this);
         symBox.setOrientation(LinearLayout.VERTICAL);
-        symName = Ui.label(this, "", 13, 0xFF5E35B1);
+        symName = Ui.label(this, "", 13, Ui.PURPLE);
         symName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         symName.setPadding(0, dp(6), 0, dp(4));
         symBox.addView(symName);
@@ -1267,13 +1294,13 @@ public final class MotionActivity extends Activity
         buildFxBox(col);
 
         // ---- interpolación del clave actual
-        TextView secT = Ui.label(this, "Interpolación", 12, 0xFF555555);
+        TextView secT = Ui.label(this, "Interpolación", 12, Ui.INK2);
         secT.setPadding(0, dp(12), 0, dp(4));
         col.addView(secT);
         tweenBtn = Ui.sym(this, "", "Crear o quitar la interpolación de movimiento", this::toggleTween);
         tweenBtn.setTextSize(13);
         col.addView(tweenBtn, new LinearLayout.LayoutParams(-1, dp(40)));
-        TextView easeT = Ui.label(this, "Aceleración (arrastra los puntos naranjos)", 11, 0xFF777777);
+        TextView easeT = Ui.label(this, "Aceleración (arrastra los puntos)", 11, Ui.INK3);
         easeT.setPadding(0, dp(8), 0, dp(2));
         col.addView(easeT);
         curve = new CurveView(this);
@@ -1288,14 +1315,14 @@ public final class MotionActivity extends Activity
         LinearLayout spinRow = new LinearLayout(this);
         spinRow.setGravity(Gravity.CENTER_VERTICAL);
         spinRow.setPadding(0, dp(8), 0, 0);
-        spinRow.addView(Ui.label(this, "Giros", 12, 0xFF555555), new LinearLayout.LayoutParams(0, -2, 1));
+        spinRow.addView(Ui.label(this, "Giros", 12, Ui.INK2), new LinearLayout.LayoutParams(0, -2, 1));
         addBtn(spinRow, "↺", "Un giro más hacia la izquierda", () -> spin(-1));
         spinLabel = Ui.label(this, "0", 13, Ui.INK);
         spinLabel.setGravity(Gravity.CENTER);
         spinRow.addView(spinLabel, new LinearLayout.LayoutParams(dp(40), -2));
         addBtn(spinRow, "↻", "Un giro más hacia la derecha", () -> spin(1));
         col.addView(spinRow);
-        alphaLabel = Ui.label(this, "", 12, 0xFF555555);
+        alphaLabel = Ui.label(this, "", 12, Ui.INK2);
         alphaLabel.setPadding(0, dp(8), 0, 0);
         col.addView(alphaLabel);
         alphaBar = new SeekBar(this);
@@ -1319,10 +1346,10 @@ public final class MotionActivity extends Activity
     private TextView fxHint, glowBtn, shadBtn, glowSw, shadSw, glowSL, glowIL, shadSL, shadDL, shadAL;
 
     private void buildFxBox(LinearLayout col) {
-        TextView t = Ui.label(this, "Efectos", 12, 0xFF555555);
+        TextView t = Ui.label(this, "Efectos", 12, Ui.INK2);
         t.setPadding(0, dp(12), 0, dp(4));
         col.addView(t);
-        fxHint = Ui.label(this, "Elige algo con la flecha para ponerle resplandor o sombra", 11, 0xFF777777);
+        fxHint = Ui.label(this, "Elige algo con la flecha para ponerle resplandor o sombra", 11, Ui.INK3);
         col.addView(fxHint);
         fxBox = new LinearLayout(this);
         fxBox.setOrientation(LinearLayout.VERTICAL);
@@ -1352,7 +1379,7 @@ public final class MotionActivity extends Activity
         shadAL = fxRow(fxBox, "Girar la luz a la izquierda", "Girar la luz a la derecha",
                 () -> fxStep("shadow", "a", -15), () -> fxStep("shadow", "a", 15));
         TextView tip = Ui.label(this, "El color también lleva la opacidad. Para un brillo parejo en un dibujo de varias "
-                + "partes, conviértelo en símbolo y ponle el efecto al símbolo. Se interpolan.", 11, 0xFF777777);
+                + "partes, conviértelo en símbolo y ponle el efecto al símbolo. Se interpolan.", 11, Ui.INK3);
         tip.setPadding(0, dp(4), 0, 0);
         fxBox.addView(tip);
         col.addView(fxBox);
@@ -1368,7 +1395,7 @@ public final class MotionActivity extends Activity
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(0, dp(4), 0, 0);
-        TextView l = Ui.label(this, "", 12, 0xFF555555);
+        TextView l = Ui.label(this, "", 12, Ui.INK2);
         r.addView(l, new LinearLayout.LayoutParams(0, -2, 1));
         addBtn(r, "−", minus, dec);
         addBtn(r, "+", plus, inc);
@@ -1458,7 +1485,7 @@ public final class MotionActivity extends Activity
         GradientDrawable d = new GradientDrawable();
         d.setColor(c);
         d.setCornerRadius(dp(8));
-        d.setStroke(dp(1), 0x55000000);
+        d.setStroke(dp(1), Ui.LINE);
         v.setBackground(d);
     }
 
@@ -1611,7 +1638,7 @@ public final class MotionActivity extends Activity
 
     private void refreshPreviewBar() {
         if (previewPlay == null) return;
-        previewLoop.setTextColor(loop ? Ui.GREEN : 0xFF9E9E9E);
+        previewLoop.setTextColor(loop ? Ui.LINK : Ui.OFF);
         if (movieMode && playMovie != null) {
             previewPlay.setText("■");
             long ms = movieMs();
@@ -2057,7 +2084,7 @@ public final class MotionActivity extends Activity
             Ui.toast(this, "Elige el proyecto en el teléfono (se abrió su lista de archivos)");
             return;
         }
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Traer un proyecto del teléfono")
                 .setMessage("Conecta el teléfono: abre DUAL Motion en él (mismo WiFi) y elige \"Mesa del PC\" "
                         + "(o ☰ › Cambiar el papel › Mesa del PC). Después vuelve a esta opción: en el teléfono se abre su "
@@ -2164,7 +2191,7 @@ public final class MotionActivity extends Activity
             request(op("sndAdd", "id", snd.id, "name", snd.name, "ext", snd.ext, "dur", snd.dur));
             if (st.frame == 0) { placeSound(snd, 0); return; }
             String[] items = {"En el cabezal (fotograma " + (st.frame + 1) + ")", "Al comienzo (fotograma 1) · música de fondo"};
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle("¿Dónde empieza \"" + snd.name + "\"?")
                     .setItems(items, (d, w) -> placeSound(snd, w == 0 ? st.frame : 0))
                     .setOnCancelListener(d -> placeSound(snd, st.frame))
@@ -2234,19 +2261,19 @@ public final class MotionActivity extends Activity
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(10), dp(20), dp(6));
-        final TextView time = Ui.label(this, "0:00.0", 34, 0xFF222222);
+        final TextView time = Ui.label(this, "0:00.0", 34, Ui.INK);
         time.setGravity(Gravity.CENTER);
         box.addView(time, new LinearLayout.LayoutParams(-1, -2));
         // nivel del micrófono
         final View level = new View(this);
-        level.setBackgroundColor(0xFF2FA866);
+        level.setBackgroundColor(Ui.GREEN);
         final FrameLayout lvBox = new FrameLayout(this);
-        lvBox.setBackgroundColor(0xFFEAEAEA);
+        lvBox.setBackgroundColor(Ui.SUNK);
         lvBox.addView(level, new FrameLayout.LayoutParams(0, -1));
         LinearLayout.LayoutParams lvp = new LinearLayout.LayoutParams(-1, dp(8));
         lvp.topMargin = dp(6); lvp.bottomMargin = dp(10);
         box.addView(lvBox, lvp);
-        final TextView info = Ui.label(this, "Empieza en el fotograma " + (from + 1) + ". Toca ● Grabar y habla.", 13, 0xFF555555);
+        final TextView info = Ui.label(this, "Empieza en el fotograma " + (from + 1) + ". Toca ● Grabar y habla.", 13, Ui.INK2);
         box.addView(info);
         final android.widget.CheckBox play = new android.widget.CheckBox(this);
         play.setText("Reproducir la animación mientras grabo (para doblar)");
@@ -2266,7 +2293,7 @@ public final class MotionActivity extends Activity
         gp.topMargin = dp(12);
         box.addView(go, gp);
 
-        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        final AlertDialog dlg = new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("🎙 Grabar voz")
                 .setView(box)
                 .setNegativeButton("Cancelar", null)
@@ -2286,7 +2313,7 @@ public final class MotionActivity extends Activity
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) level.getLayoutParams();
             lp.width = (int) (lvBox.getWidth() * lv);
             level.setLayoutParams(lp);
-            level.setBackgroundColor(lv > 0.92f ? 0xFFD93025 : 0xFF2FA866);
+            level.setBackgroundColor(lv > 0.92f ? 0xFFD93025 : Ui.GREEN);
             ui.postDelayed(tick[0], 80);
         };
         // detener: keep = guardar lo grabado
@@ -2525,7 +2552,7 @@ public final class MotionActivity extends Activity
         final MDoc.Clip c = L.clips.get(index);
         MDoc.Sound snd = doc.sound(c.s);
         String[] items = {"Cortar en el cabezal", "Llevar al cabezal", "Volumen…", "Duplicar", "Borrar este sonido"};
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle(snd != null ? "♪ " + snd.name : "Sonido")
                 .setItems(items, (d, w) -> {
                     int t = (int) ((long) st.frame * 1000 / doc.fps);
@@ -2566,7 +2593,7 @@ public final class MotionActivity extends Activity
         box.setPadding(dp(20), dp(10), dp(20), 0);
         box.addView(lab);
         box.addView(sb);
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Volumen").setView(box)
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Listo", (d, w) -> {
@@ -2595,9 +2622,9 @@ public final class MotionActivity extends Activity
         final android.widget.ProgressBar pb = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         pb.setMax(1000);
         box.addView(pb);
-        final TextView clock = Ui.label(this, "", 12, 0xFF777777); // tiempo y, si se queda quieto, el aviso
+        final TextView clock = Ui.label(this, "", 12, Ui.INK3); // tiempo y, si se queda quieto, el aviso
         box.addView(clock);
-        final TextView warn = Ui.label(this, "", 13, 0xFFB3261E);
+        final TextView warn = Ui.label(this, "", 13, Ui.DANGER);
         warn.setVisibility(View.GONE);
         warn.setPadding(0, dp(6), 0, 0);
         box.addView(warn);
@@ -2612,7 +2639,7 @@ public final class MotionActivity extends Activity
             what[0] = text;
             if (!key.equals(lastKey[0])) { lastKey[0] = key; changed[0] = System.currentTimeMillis(); }
         });
-        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        final AlertDialog dlg = new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Exportando video").setView(box).setCancelable(false)
                 .setNegativeButton("Cancelar", (d, w) -> Export.cancel = true)
                 .setNeutralButton("Copiar detalle", null).show();
@@ -2738,7 +2765,7 @@ public final class MotionActivity extends Activity
         cb.setText("Fondo transparente (sin el blanco del escenario)");
         cb.setChecked(prefs.getBoolean("pngClear", false));
         box.addView(cb);
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Fotograma " + (f + 1) + " como imagen")
                 .setView(box)
                 .setNegativeButton("Cancelar", null)
@@ -2756,7 +2783,7 @@ public final class MotionActivity extends Activity
         Ui.toast(this, "Exportando el fotograma " + (f + 1) + "…");
         Export.png(this, doc, f, scale, clear, name, (uri, err) -> {
             if (uri == null) { Ui.toast(this, "No se pudo exportar la imagen: " + err); return; }
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle("Imagen lista")
                     .setMessage(name + ".png\nQuedó en Imágenes › DUAL Motion.")
                     .setNegativeButton("Cerrar", null)
@@ -2775,7 +2802,7 @@ public final class MotionActivity extends Activity
     }
 
     private void exported(final Uri uri, String name) {
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Video listo")
                 .setMessage(name + ".mp4\n" + (desk ? "Quedó en Videos › DUAL Motion." : "Quedó en Películas › DUAL Motion."))
                 .setNegativeButton("Cerrar", null)
@@ -2855,7 +2882,7 @@ public final class MotionActivity extends Activity
         sc.addView(list);
         int hgt = (int) (getResources().getDisplayMetrics().heightPixels * (half() ? 0.45f : 0.55f));
         box.addView(sc, new LinearLayout.LayoutParams(-1, hgt));
-        final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        final AlertDialog dlg = new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("📚 Biblioteca")
                 .setView(box)
                 .setNegativeButton("Cerrar", null)
@@ -2878,8 +2905,8 @@ public final class MotionActivity extends Activity
         fill[0] = () -> {
             for (int i = 0; i < 3; i++) {
                 boolean on = i == libTab;
-                tb[i].setTextColor(on ? 0xFFFFFFFF : 0xFF333333);
-                tb[i].setBackgroundColor(on ? 0xFFE8742A : 0xFFEEEEEE);
+                tb[i].setTextColor(on ? 0xFFFFFFFF : Ui.INK);
+                tb[i].setBackgroundColor(on ? Ui.FILL : Ui.SUNK);
             }
             fillLibrary(list, libTab, norm(q.getText().toString()), dlg);
             sc.scrollTo(0, 0);
@@ -2943,7 +2970,7 @@ public final class MotionActivity extends Activity
         if (shown == 0) {
             String[] empty = {"Todavía no hay símbolos: selecciona un dibujo y conviértelo en símbolo (◈).",
                     "Todavía no hay imágenes: impórtalas con 🖼.", "Todavía no hay sonidos: agrégalos con ☰ › Agregar sonido."};
-            TextView t = Ui.label(this, query.isEmpty() ? empty[tab] : "Nada con ese nombre.", 13, 0xFF777777);
+            TextView t = Ui.label(this, query.isEmpty() ? empty[tab] : "Nada con ese nombre.", 13, Ui.INK3);
             t.setPadding(dp(4), dp(16), dp(4), dp(16));
             list.addView(t);
         }
@@ -2959,16 +2986,16 @@ public final class MotionActivity extends Activity
         row.setBackgroundResource(tv.resourceId);
         android.widget.ImageView iv = new android.widget.ImageView(this);
         iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        iv.setBackgroundColor(0xFFF1F1F1);
+        iv.setBackgroundColor(Ui.SUNK);
         row.addView(iv, new LinearLayout.LayoutParams(dp(52), dp(52)));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(12), 0, 0, 0);
-        TextView n = Ui.label(this, name, 15, 0xFF222222);
+        TextView n = Ui.label(this, name, 15, Ui.INK);
         n.setSingleLine(true);
         n.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(n);
-        col.addView(Ui.label(this, info, 12, 0xFF777777));
+        col.addView(Ui.label(this, info, 12, Ui.INK3));
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         row.setOnClickListener(v -> tap.run());
         row.setOnLongClickListener(v -> { hold.run(); return true; });
@@ -2981,7 +3008,7 @@ public final class MotionActivity extends Activity
         e.setSingleLine(true);
         e.setText(now);
         e.selectAll();
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Cambiar el nombre")
                 .setView(e)
                 .setNegativeButton("Cancelar", null)
@@ -3086,10 +3113,10 @@ public final class MotionActivity extends Activity
         ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         sp.setAdapter(ad);
         sp.setSelection(font[0]);
-        box.addView(Ui.label(this, "Letra", 12, 0xFF555555));
+        box.addView(Ui.label(this, "Letra", 12, Ui.INK2));
         box.addView(sp);
 
-        final TextView sl = Ui.label(this, "", 12, 0xFF555555);
+        final TextView sl = Ui.label(this, "", 12, Ui.INK2);
         sl.setPadding(0, dp(8), 0, 0);
         box.addView(sl);
         final SeekBar sb = new SeekBar(this);
@@ -3127,7 +3154,7 @@ public final class MotionActivity extends Activity
         bold.setOnCheckedChangeListener((b, on) -> { style[0] = on ? style[0] | 1 : style[0] & ~1; look.run(); });
         ital.setOnCheckedChangeListener((b, on) -> { style[0] = on ? style[0] | 2 : style[0] & ~2; look.run(); });
 
-        AlertDialog.Builder bd = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        AlertDialog.Builder bd = new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle(old == null ? "Texto nuevo" : "Cambiar el texto")
                 .setView(box)
                 .setNegativeButton("Cancelar", null)
@@ -3283,7 +3310,7 @@ public final class MotionActivity extends Activity
                 "Copiar fotograma", "Copiar varios fotogramas desde aquí…",
                 clip == null ? "Pegar fotogramas (no hay nada copiado)" : "Pegar " + clipName(),
                 "Exportar como imagen (PNG)…"};
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Fotograma " + (frame + 1))
                 .setItems(items, (d, w) -> {
                     switch (w) {
@@ -3331,7 +3358,7 @@ public final class MotionActivity extends Activity
         e.setInputType(InputType.TYPE_CLASS_NUMBER);
         e.setText(String.valueOf(max));
         e.setSelectAllOnFocus(true);
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Copiar fotogramas")
                 .setMessage("¿Cuántos fotogramas desde el " + (frame + 1) + "? (hasta " + max + ", el final de la capa)")
                 .setView(e)
@@ -3366,7 +3393,7 @@ public final class MotionActivity extends Activity
                         "Volumen de la capa… (" + Math.round(L.vol * 100) + " %)"}
                 : new String[]{"Renombrar", "Eliminar capa", "Insertar capa encima", "Subir", "Bajar",
                         L.vis ? "Ocultar" : "Mostrar", L.lock ? "Desbloquear" : "Bloquear"};
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle((L.audio ? "♪ " : "") + L.name)
                 .setItems(items, (d, w) -> {
                     switch (w) {
@@ -3404,7 +3431,7 @@ public final class MotionActivity extends Activity
         box.setPadding(dp(20), dp(10), dp(20), 0);
         box.addView(lab);
         box.addView(sb);
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Volumen de la capa \"" + L.name + "\"").setView(box)
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Listo", (d, w) -> request(op("layer", "l", layer, "vol", sb.getProgress() / 100.0)))
@@ -3422,23 +3449,23 @@ public final class MotionActivity extends Activity
         soundBox = new LinearLayout(this);
         soundBox.setOrientation(LinearLayout.VERTICAL);
         soundBox.setPadding(0, dp(6), 0, dp(4));
-        TextView t = Ui.label(this, "♪ Nivel de audio", 13, 0xFF1565C0);
+        TextView t = Ui.label(this, "♪ Nivel de audio", 13, Ui.SOUND);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         soundBox.addView(t);
-        sndLayerL = Ui.label(this, "", 12, 0xFF555555);
+        sndLayerL = Ui.label(this, "", 12, Ui.INK2);
         sndLayerL.setPadding(0, dp(6), 0, 0);
         soundBox.addView(sndLayerL);
         sndLayerBar = volBar(sndLayerL, "Capa", true);
         soundBox.addView(sndLayerBar);
         sndClipRow = new LinearLayout(this);
         sndClipRow.setOrientation(LinearLayout.VERTICAL);
-        sndClipL = Ui.label(this, "", 12, 0xFF555555);
+        sndClipL = Ui.label(this, "", 12, Ui.INK2);
         sndClipL.setPadding(0, dp(6), 0, 0);
         sndClipRow.addView(sndClipL);
         sndClipBar = volBar(sndClipL, "Trozo elegido", false);
         sndClipRow.addView(sndClipBar);
         soundBox.addView(sndClipRow);
-        TextView hint = Ui.label(this, "Toca un trozo de sonido para su volumen · 100 % = original", 11, 0xFF777777);
+        TextView hint = Ui.label(this, "Toca un trozo de sonido para su volumen · 100 % = original", 11, Ui.INK3);
         hint.setPadding(0, dp(4), 0, 0);
         soundBox.addView(hint);
         return soundBox;
@@ -3493,7 +3520,7 @@ public final class MotionActivity extends Activity
         e.setText(L.name);
         e.setSingleLine(true);
         e.setSelectAllOnFocus(true);
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Nombre de la capa")
                 .setView(e)
                 .setPositiveButton("Listo", (d, w) -> {
@@ -3507,12 +3534,14 @@ public final class MotionActivity extends Activity
     // ================================================================ menú
     @Override public void menu() {
         if (isMesa()) {
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle("Mesa del PC")
-                    .setItems(new String[]{"Enviar un proyecto al PC…", "Conexión con el PC", "Cambiar el papel de este teléfono", "Cerrar DUAL Motion"}, (d, w) -> {
+                    .setItems(new String[]{"Enviar un proyecto al PC…", "Conexión con el PC", "Cambiar el papel de este teléfono", "Cerrar DUAL Motion",
+                            "Tema de la interfaz…"}, (d, w) -> {
                         if (w == 0) pickProjectForPc();
                         else if (w == 1) connectionDialog();
                         else if (w == 2) { prefs.edit().remove("role").apply(); LinkService.detach(this); LinkService.stop(this); recreate(); }
+                        else if (w == 4) themeMenu();
                         else askQuit();
                     }).show();
             return;
@@ -3525,14 +3554,16 @@ public final class MotionActivity extends Activity
                 "Guardar solo en el archivo .dmo: " + (autoFile() ? "sí ✓" : "no"),
                 "Escenas de la película…", "Exportar este fotograma como imagen (PNG)…",
                 "Biblioteca (símbolos, imágenes y sonidos)…", "Grabar voz…", "Enviar al PC / sincronizar…",
-                "Recuperar trabajo sin guardar…", "Traer un proyecto del teléfono…"};
+                "Recuperar trabajo sin guardar…", "Traer un proyecto del teléfono…",
+                "Tema de la interfaz: " + Theme.NAMES[Theme.current] + "…"};
         // en el PC no hay papel de teléfono ni mesa aparte que traer o dar permisos: esas opciones no se muestran
         final java.util.List<Integer> shown = new java.util.ArrayList<>();
         for (int i = 0; i < items.length; i++) if (!(desk && (i == 5 || i == 7 || i == 13 || i == 20)) && !(i == 20 && isEdit())
                 && !(i == 22 && !desk) && !(i == 21 && isEdit())) shown.add(i);
+        shown.add(shown.indexOf(4) + 1, shown.remove(shown.size() - 1)); // el tema, a la vista: después de Conexión
         String[] vis = new String[shown.size()];
         for (int i = 0; i < vis.length; i++) vis[i] = items[shown.get(i)];
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setItems(vis, (d, wi) -> {
                     int w = shown.get(wi);
                     switch (w) {
@@ -3540,7 +3571,7 @@ public final class MotionActivity extends Activity
                         case 1: Files.save(this, true); break;
                         case 2: Files.open(this); break;
                         case 3:
-                            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                            new AlertDialog.Builder(this, Theme.dialog())
                                     .setMessage("¿Empezar una película nueva? Lo que tienes abierto queda en "
                                             + "☰ › Recuperar trabajo sin guardar (y lo guardado en archivos .dmo no se toca).")
                                     .setPositiveButton("Nuevo", (a, b) -> {
@@ -3578,6 +3609,7 @@ public final class MotionActivity extends Activity
                         case 20: new PcSync.Phone(this).start(); break;
                         case 21: Files.recoverDialog(this); break;
                         case 22: askPhoneProject(); break;
+                        case 23: themeMenu(); break;
                         case 15: {
                             boolean on = !autoFile();
                             prefs.edit().putBoolean("autoFile", on).apply();
@@ -3593,7 +3625,7 @@ public final class MotionActivity extends Activity
 
     // ================================================================ cerrar
     private void askQuit() {
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Cerrar DUAL Motion")
                 .setMessage(isSolo() ? "Tu trabajo queda guardado." : "Se cierra en los dos teléfonos. Tu trabajo queda guardado en el extendido.")
                 .setNegativeButton("Cancelar", null)
@@ -3615,7 +3647,7 @@ public final class MotionActivity extends Activity
     private void about() {
         String v = "?";
         try { v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("DUAL Motion " + v)
                 .setMessage(desk
                         ? "Animación al estilo de Flash 8, para Windows.\n\nTableta digitalizadora: "
@@ -3642,14 +3674,14 @@ public final class MotionActivity extends Activity
         final EditText ip = new EditText(this);
         if (isView() || isMesa()) {
             TextView h = Ui.label(this, isMesa() ? "\nSi no encuentra el PC solo, escribe la IP que muestra DUAL Motion en el PC (☰ › Conexión):"
-                    : "\nSi no se encuentran solos, escribe la IP del extendido:", 13, 0xFF555555);
+                    : "\nSi no se encuentran solos, escribe la IP del extendido:", 13, Ui.INK2);
             box.addView(h);
             ip.setHint("192.168.0.10");
             ip.setInputType(InputType.TYPE_CLASS_PHONE);
             ip.setText(prefs.getString("ip", ""));
             box.addView(ip);
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Conexión").setView(box).setNegativeButton("Cerrar", null);
         if (isView() || isMesa()) b.setPositiveButton("Conectar", (d, w) -> {
             String s = ip.getText().toString().trim();
@@ -3711,12 +3743,12 @@ public final class MotionActivity extends Activity
             FrameLayout gb = new FrameLayout(this);
             gb.setPadding(dp(12), dp(8), dp(12), 0);
             gb.addView(g, new FrameLayout.LayoutParams(dp(18 * 18), dp(18 * 13)));
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle("Muestras").setView(gb).setPositiveButton("Listo", null).show();
         });
         classic.setTextSize(12);
         box.addView(classic, lpMargins(-1, dp(36), 0, dp(6), 0, 0));
-        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle(title).setView(scrollable(box))
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Listo", (d, w) -> onOk.accept(mx.color()));
@@ -3810,7 +3842,7 @@ public final class MotionActivity extends Activity
             toSymBtn.setVisibility(selSym == null ? View.VISIBLE : View.GONE);
             if (selSym != null) {
                 symName.setText("◈ " + selSym);
-                for (int i = 0; i < loopBtns.length; i++) loopBtns[i].setTextColor(i == selLoop ? 0xFF5E35B1 : 0xFF9E9E9E);
+                for (int i = 0; i < loopBtns.length; i++) loopBtns[i].setTextColor(i == selLoop ? Ui.PURPLE : Ui.OFF);
             }
         }
         if (tweenBtn != null) {
@@ -3820,7 +3852,7 @@ public final class MotionActivity extends Activity
             boolean ok = tw && L != null && MDoc.tweenOk(L, e.getKey());
             tweenBtn.setText(e == null ? "—" : tw ? (ok ? "↝ Movimiento (toca para quitar)" : "↝ Falta el clave final")
                     : "Crear interpolación de movimiento");
-            tweenBtn.setTextColor(tw ? 0xFF5E35B1 : Ui.INK);
+            tweenBtn.setTextColor(tw ? Ui.PURPLE : Ui.INK);
             curve.set(e == null ? MDoc.LINEAR : e.getValue().ease, tw);
             spinLabel.setText(e == null ? "0" : String.valueOf(e.getValue().spin));
             MDoc.Pose ps = L == null ? null : MDoc.pose(L, st.frame);
@@ -4402,7 +4434,7 @@ public final class MotionActivity extends Activity
         if (isView() && connected) send("moScenesUi", "on", true);
         if (scenesLayer == null) {
             scenesLayer = new FrameLayout(this);
-            scenesLayer.setBackgroundColor(0xFFEEF1F4);
+            scenesLayer.setBackgroundColor(Ui.SCENES);
             scenesLayer.setClickable(true);
             ScrollView sv = new ScrollView(this);
             scenesBody = new LinearLayout(this);
@@ -4472,7 +4504,7 @@ public final class MotionActivity extends Activity
             acts.addView(pill("⤓  Exportar video", Ui.BLUE, () -> { closeScenes(); exportVideo(); }), lpMargins(-2, dp(40), 0, 0, dp(8), 0));
         } else acts.addView(pill("▶  Ver película (arriba)", Ui.GREEN, () -> send("moCmd", "c", "playMovie")),
                 lpMargins(-2, dp(40), 0, 0, dp(8), 0));
-        TextView tot = Ui.label(this, "Duración " + clock(movie.totalMs()), 13, 0xFF555555);
+        TextView tot = Ui.label(this, "Duración " + clock(movie.totalMs()), 13, Ui.INK2);
         tot.setGravity(Gravity.CENTER_VERTICAL);
         acts.addView(tot, new LinearLayout.LayoutParams(-2, dp(40)));
         b.addView(acts);
@@ -4513,7 +4545,7 @@ public final class MotionActivity extends Activity
             final int f = st.frame;
             TextView split = pill("✂  Dividir \"" + cs.name + "\" en el fotograma " + (f + 1), 0xFF6D4C41, () -> {
                 if (f <= 0 || f >= doc.length()) { Ui.toast(this, "Pon el cabezal donde quieres dividir (no en el primer ni el último fotograma)"); return; }
-                new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                new AlertDialog.Builder(this, Theme.dialog())
                         .setTitle("Dividir escena")
                         .setMessage("Desde el fotograma " + (f + 1) + " hasta el final pasa a ser una escena nueva, "
                                 + "justo después en la película. Sirve para aliviar una escena pesada; no se pierde nada.")
@@ -4535,7 +4567,7 @@ public final class MotionActivity extends Activity
         strip.setClipChildren(false);
         final java.util.List<View> chips = new ArrayList<>();
         for (int i = 0; i < movie.order.size(); i++) {
-            if (i > 0) strip.addView(Ui.label(this, "→", 18, 0xFF9E9E9E), lpMargins(-2, -2, dp(6), 0, dp(6), 0));
+            if (i > 0) strip.addView(Ui.label(this, "→", 18, Ui.OFF), lpMargins(-2, -2, dp(6), 0, dp(6), 0));
             View chip = orderChip(i);
             chips.add(chip);
             strip.addView(chip, new LinearLayout.LayoutParams(dp(120), -2));
@@ -4547,7 +4579,7 @@ public final class MotionActivity extends Activity
                 sceneReq(sa("order", "ids", new org.json.JSONArray(o)));
             });
         if (movie.order.isEmpty()) strip.addView(Ui.label(this, "Ninguna escena en la película: mantén presionada una y elige "
-                + "\"Agregar a la película\"", 13, 0xFF777777));
+                + "\"Agregar a la película\"", 13, Ui.INK3));
         hs.addView(strip);
         b.addView(hs);
 
@@ -4555,7 +4587,7 @@ public final class MotionActivity extends Activity
         b.addView(section("Pistas de música", "Suenan encima de las escenas, de principio a fin · arrastra un trozo para "
                 + "moverlo · tócalo para el volumen o quitarlo"));
         for (int t = 0; t < movie.tracks.length(); t++) b.addView(trackRow(t));
-        b.addView(pill("＋  Agregar música", Ui.ORANGE, () -> {
+        b.addView(pill("＋  Agregar música", Ui.FILL, () -> {
             if (pickOnPrincipal("track")) return; // se elige arriba, en el principal
             if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
             soundForTrack = true;
@@ -4672,7 +4704,7 @@ public final class MotionActivity extends Activity
         TextView t = Ui.label(this, title, 15, Ui.INK);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         l.addView(t);
-        l.addView(Ui.label(this, hint, 12, 0xFF777777));
+        l.addView(Ui.label(this, hint, 12, Ui.INK3));
         return l;
     }
 
@@ -4683,9 +4715,9 @@ public final class MotionActivity extends Activity
 
     private GradientDrawable cardBg(boolean on) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFFFFFFFF);
+        g.setColor(Ui.PAPER);
         g.setCornerRadius(dp(12));
-        g.setStroke(dp(on ? 3 : 1), on ? Ui.GREEN : 0x22000000);
+        g.setStroke(dp(on ? 3 : 1), on ? Ui.GREEN : Ui.HAIR);
         return g;
     }
 
@@ -4698,7 +4730,7 @@ public final class MotionActivity extends Activity
         FrameLayout pic = new FrameLayout(this);
         android.widget.ImageView iv = new android.widget.ImageView(this);
         iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        iv.setBackgroundColor(0xFFDADDE0);
+        iv.setBackgroundColor(Ui.THUMB);
         android.graphics.Bitmap bm = thumbFor(s.id);
         if (bm != null) iv.setImageBitmap(bm);
         pic.addView(iv, new FrameLayout.LayoutParams(-1, -1));
@@ -4708,7 +4740,7 @@ public final class MotionActivity extends Activity
         xb.setColor(0xCCD32F2F);
         xb.setCornerRadius(dp(6));
         x.setBackground(xb);
-        x.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        x.setOnClickListener(v -> new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("¿Borrar \"" + s.name + "\"?")
                 .setMessage("La escena se borra de la película (no se puede deshacer).")
                 .setNegativeButton("Cancelar", null)
@@ -4732,14 +4764,14 @@ public final class MotionActivity extends Activity
         c.addView(name);
         boolean inMovie = movie.order.contains(s.id);
         c.addView(Ui.label(this, s.frames + " fotogramas · " + clock(s.durMs()) + (inMovie ? "" : " · fuera de la película"),
-                11, 0xFF777777));
+                11, Ui.INK3));
         // peso
         float ld = Movie.load(s.weight);
         View bar = new View(this) {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas cv) {
                 float r = getHeight() / 2f;
-                p.setColor(0x1F000000);
+                p.setColor(Ui.HAIR);
                 cv.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, p);
                 p.setColor(Movie.loadColor(ld));
                 cv.drawRoundRect(0, 0, Math.max(getHeight(), getWidth() * Math.min(1f, ld)), getHeight(), r, r, p);
@@ -4754,12 +4786,12 @@ public final class MotionActivity extends Activity
     }
 
     private View plusCard(int cw) {
-        TextView t = Ui.label(this, "＋\nNueva escena", 15, Ui.GREEN);
+        TextView t = Ui.label(this, "＋\nNueva escena", 15, Ui.LINK);
         t.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(0x10000000);
+        g.setColor(Ui.CHIP);
         g.setCornerRadius(dp(12));
-        g.setStroke(dp(2), Ui.GREEN, dp(6), dp(4));
+        g.setStroke(dp(2), Ui.LINK, dp(6), dp(4));
         t.setBackground(g);
         t.setMinHeight((cw - dp(12)) * 9 / 16 + dp(70));
         t.setOnClickListener(v -> { closeScenes(); Ui.toast(this, "Escena nueva"); sceneReq(sa("new")); });
@@ -4769,7 +4801,7 @@ public final class MotionActivity extends Activity
     private void sceneMenu(final Movie.Scene s) {
         final boolean in = movie.order.contains(s.id);
         String[] items = {"Editar", "Renombrar…", "Duplicar", in ? "Sacar de la película" : "Agregar a la película", "Borrar…"};
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle(s.name)
                 .setItems(items, (d, w) -> {
                     switch (w) {
@@ -4778,7 +4810,7 @@ public final class MotionActivity extends Activity
                             final EditText e = new EditText(this);
                             e.setText(s.name);
                             e.setSelectAllOnFocus(true);
-                            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                            new AlertDialog.Builder(this, Theme.dialog())
                                     .setTitle("Nombre de la escena").setView(e)
                                     .setNegativeButton("Cancelar", null)
                                     .setPositiveButton("Listo", (a, b) -> sceneReq(sa("rename", "id", s.id, "name", e.getText().toString())))
@@ -4793,7 +4825,7 @@ public final class MotionActivity extends Activity
                             break;
                         }
                         case 4:
-                            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                            new AlertDialog.Builder(this, Theme.dialog())
                                     .setTitle("¿Borrar \"" + s.name + "\"?")
                                     .setNegativeButton("Cancelar", null)
                                     .setPositiveButton("Borrar", (a, b) -> sceneReq(sa("del", "id", s.id))).show();
@@ -4810,7 +4842,7 @@ public final class MotionActivity extends Activity
         c.setPadding(dp(5), dp(5), dp(5), dp(6));
         c.setBackground(cardBg(id.equals(movie.cur)));
         android.widget.ImageView iv = new android.widget.ImageView(this);
-        iv.setBackgroundColor(0xFFDADDE0);
+        iv.setBackgroundColor(Ui.THUMB);
         android.graphics.Bitmap bm = thumbFor(id);
         if (bm != null) iv.setImageBitmap(bm);
         c.addView(iv, new LinearLayout.LayoutParams(-1, dp(58)));
@@ -4818,10 +4850,10 @@ public final class MotionActivity extends Activity
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         c.addView(t);
-        c.addView(Ui.label(this, s == null ? "" : clock(s.durMs()), 11, 0xFF777777));
+        c.addView(Ui.label(this, s == null ? "" : clock(s.durMs()), 11, Ui.INK3));
         c.setOnClickListener(v -> {
             String[] items = {"◀  Mover antes", "▶  Mover después", "Sacar de la película", "Editar esta escena"};
-            new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle(s == null ? "Escena" : s.name)
                     .setItems(items, (d, w) -> {
                         ArrayList<String> o = new ArrayList<>(movie.order);
@@ -4847,9 +4879,9 @@ public final class MotionActivity extends Activity
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = Ui.label(this, "♪  " + (tr == null ? "Música" : tr.optString("name", "Música")), 13, Ui.INK);
         top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView del = Ui.label(this, "Quitar", 12, 0xFFD32F2F);
+        TextView del = Ui.label(this, "Quitar", 12, Ui.DANGER);
         del.setPadding(dp(10), dp(4), dp(4), dp(4));
-        del.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        del.setOnClickListener(v -> new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("¿Quitar esta pista de música?")
                 .setNegativeButton("Cancelar", null)
                 .setPositiveButton("Quitar", (d, w) -> sceneReq(sa("trackDel", "t", ti))).show());
@@ -4876,10 +4908,10 @@ public final class MotionActivity extends Activity
                 long[] st0 = movie.starts();
                 p.setTextSize(dp(10));
                 for (int i = 0; i < movie.order.size(); i++) { // las escenas, de fondo
-                    p.setColor(i % 2 == 0 ? 0xFFE3E7EB : 0xFFD5DAE0);
+                    p.setColor(i % 2 == 0 ? Ui.TRACK_A : Ui.TRACK_B);
                     c.drawRect(x(st0[i]), 0, x(st0[i + 1]), getHeight(), p);
                     Movie.Scene s = movie.scene(movie.order.get(i));
-                    p.setColor(0xFF8A939C);
+                    p.setColor(Ui.INK3);
                     if (s != null) c.drawText(s.name, x(st0[i]) + dp(3), getHeight() - dp(4), p);
                 }
                 for (int i = 0; i < count(); i++) {
@@ -4951,7 +4983,7 @@ public final class MotionActivity extends Activity
     private void trackClipMenu(final int ti, final int i, final JSONObject k) {
         if (k == null) return;
         String[] items = {"Volumen…", "Empieza en… (segundos)", "Que empiece con la película"};
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle(k.optString("name", "Música"))
                 .setItems(items, (d, w) -> {
                     if (w == 2) { sceneReq(sa("trackClip", "t", ti, "i", i, "at", 0)); return; }
@@ -4960,7 +4992,7 @@ public final class MotionActivity extends Activity
                     e.setText(w == 0 ? String.valueOf(Math.round(k.optDouble("v", 1) * 100))
                             : String.format(Locale.US, "%.1f", k.optLong("at") / 1000.0));
                     e.setSelectAllOnFocus(true);
-                    new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    new AlertDialog.Builder(this, Theme.dialog())
                             .setTitle(w == 0 ? "Volumen (0 a 200 %)" : "Empieza en el segundo…").setView(e)
                             .setNegativeButton("Cancelar", null)
                             .setPositiveButton("Listo", (a, b) -> {
@@ -5394,12 +5426,12 @@ public final class MotionActivity extends Activity
             drawColorCell(c, r, color, p, dp(8));
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(target ? dp(3) : dp(1));
-            p.setColor(target ? Ui.ORANGE : 0xFF9E9E9E);
+            p.setColor(target ? Ui.ORANGE : Ui.OFF);
             c.drawRoundRect(r, dp(8), dp(8), p);
             // ícono pequeño en la esquina
             float s = dp(16);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xEEFFFFFF);
+            p.setColor(Ui.GLASS);
             c.drawCircle(getWidth() - s / 2 - dp(2), getHeight() - s / 2 - dp(2), s / 2 + dp(1), p);
             c.save();
             c.translate(getWidth() - s - dp(2), getHeight() - s - dp(2));
@@ -5444,20 +5476,20 @@ public final class MotionActivity extends Activity
                 if (cols[i] == EMPTY) { // casilla libre de Mis colores
                     p.setStyle(Paint.Style.STROKE);
                     p.setStrokeWidth(dp(1));
-                    p.setColor(0x55000000);
+                    p.setColor(Ui.LINE);
                     p.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(3), dp(3)}, 0));
                     c.drawRoundRect(r, dp(5), dp(5), p);
                     p.setPathEffect(null);
                     p.setStyle(Paint.Style.FILL);
                     p.setTextSize(dp(14));
-                    p.setColor(0x88000000);
+                    p.setColor(Ui.INK3);
                     c.drawText("+", r.centerX() - p.measureText("+") / 2, r.centerY() + dp(5), p);
                     continue;
                 }
                 drawColorCell(c, r, cols[i], p, dp(5));
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(dp(1));
-                p.setColor(0x33000000);
+                p.setColor(Ui.EDGE);
                 c.drawRoundRect(r, dp(5), dp(5), p);
             }
             p.setStyle(Paint.Style.FILL);
@@ -5494,7 +5526,7 @@ public final class MotionActivity extends Activity
             final int[] cols = paletteCols();
             if (cols[i] == EMPTY) { editCell(i); return; }
             final boolean mine = i >= 14;
-            new AlertDialog.Builder(MotionActivity.this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new AlertDialog.Builder(MotionActivity.this, Theme.dialog())
                     .setItems(new String[]{"Editar este color", mine ? "Quitar de Mis colores" : "Volver al color original"}, (d, w) -> {
                         if (w == 0) editCell(i);
                         else { cols[i] = DEFAULT_COLS[i]; savePalette(cols); }
@@ -5541,31 +5573,31 @@ public final class MotionActivity extends Activity
 
         @Override protected void onDraw(Canvas cv) {
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFFF4F4F4);
+            p.setColor(Ui.FIELD);
             cv.drawRoundRect(new RectF(0, 0, getWidth(), getHeight()), dp(8), dp(8), p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(dp(1));
-            p.setColor(0xFFD0D0D0);
+            p.setColor(Ui.FIELD_LINE);
             cv.drawRect(X(0), Y(1), X(1), Y(0), p);
             path.reset();
             for (int i = 0; i <= 48; i++) {
                 float u = i / 48f, x = X(bz(c[0], c[2], u)), y = Y(bz(c[1], c[3], u));
                 if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
             }
-            int ink = on ? 0xFF5E35B1 : 0xFFBDBDBD;
+            int ink = on ? Ui.PURPLE : Ui.FIELD_LINE;
             p.setColor(ink);
             p.setStrokeWidth(dp(2.5f));
             cv.drawPath(path, p);
             p.setStrokeWidth(dp(1.2f));
-            p.setColor(on ? 0xFF9E9E9E : 0xFFDDDDDD);
+            p.setColor(on ? Ui.OFF : Ui.FIELD_LINE);
             cv.drawLine(X(0), Y(0), X(c[0]), Y(c[1]), p);
             cv.drawLine(X(1), Y(1), X(c[2]), Y(c[3]), p);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(on ? Ui.ORANGE : 0xFFDDDDDD);
+            p.setColor(on ? Ui.ORANGE : Ui.FIELD_LINE);
             cv.drawCircle(X(c[0]), Y(c[1]), dp(7), p);
             cv.drawCircle(X(c[2]), Y(c[3]), dp(7), p);
             if (!on) {
-                p.setColor(0xFF9E9E9E);
+                p.setColor(Ui.OFF);
                 p.setTextSize(dp(11));
                 String t = "Sin interpolación";
                 cv.drawText(t, getWidth() / 2f - p.measureText(t) / 2, getHeight() / 2f, p);

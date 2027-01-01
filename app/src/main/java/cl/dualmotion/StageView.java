@@ -84,7 +84,14 @@ public final class StageView extends View {
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-        if (!fitted || ow == 0 || (w > h) != (ow > oh)) fit(); // también al girar el teléfono
+        if (!fitted || (ow != 0 && (w > h) != (ow > oh))) fit(); // también al girar el teléfono
+    }
+
+    /** Al cambiar de tema se arma otra mesa: sigue con la misma vista, lo elegido y el trazo de la pluma a medias. */
+    void takeFrom(StageView o) {
+        s = o.s; tx = o.tx; ty = o.ty; fitted = o.fitted && o.getWidth() > 0;
+        sel.addAll(o.sel); selL = o.selL; selK = o.selK;
+        pen = o.pen; o.pen = null;
     }
 
     private float dx(float x) { return (x - tx) / s; }
@@ -453,7 +460,7 @@ public final class StageView extends View {
         if (!playing) drawOverlayPart(c, d, st, hair);
         if (inSym) {
             // punto de registro del símbolo (su centro)
-            p(Paint.Style.STROKE, Ui.INK, 1.5f * hair);
+            p(Paint.Style.STROKE, Ui.MARK, 1.5f * hair);
             c.drawLine(-8 * dp * hair, 0, 8 * dp * hair, 0, p);
             c.drawLine(0, -8 * dp * hair, 0, 8 * dp * hair, p);
             c.restore();
@@ -736,11 +743,11 @@ public final class StageView extends View {
 
     private void chip(Canvas c, RectF r, String text, boolean dark) {
         chipP.setStyle(Paint.Style.FILL);
-        chipP.setColor(dark ? 0xEE2FA866 : 0xEEFFFFFF);
+        chipP.setColor(dark ? Ui.GLASS_ON : Ui.GLASS);
         c.drawRoundRect(r, r.height() / 2, r.height() / 2, chipP);
         chipP.setStyle(Paint.Style.STROKE);
         chipP.setStrokeWidth(dp);
-        chipP.setColor(0x992FA866);
+        chipP.setColor(Ui.GLASS_LINE);
         c.drawRoundRect(r, r.height() / 2, r.height() / 2, chipP);
         textP.setColor(dark ? 0xFFFFFFFF : Ui.INK);
         float tw = textP.measureText(text);
@@ -1607,7 +1614,7 @@ public final class StageView extends View {
         c.drawLine(ax, ay, ax - rr * 0.35f, ay - rr * 0.05f, this.p);
         c.drawLine(ax, ay, ax + rr * 0.05f, ay + rr * 0.38f, this.p);
         if (xfMode == 2 && xfPose != null) { // cuántos grados
-            p(Paint.Style.FILL, Ui.INK, hair);
+            p(Paint.Style.FILL, Ui.MARK, hair);
             this.p.setTextSize(13 * dp * hair);
             String deg = Math.round(((p.rot % 360) + 360) % 360) + "°";
             c.drawText(deg, rh[0] + rr * 1.4f, rh[1] + rr * 0.4f, this.p);
@@ -1620,7 +1627,7 @@ public final class StageView extends View {
         float pr = r * 1.35f; // un poco más grande: se toma con el dedo
         p(Paint.Style.FILL, moving ? Ui.BLUE : 0xFFFFFFFF, hair);
         c.drawCircle(cx0, cy0, pr, this.p);
-        p(Paint.Style.STROKE, Ui.INK, 1.2f * hair);
+        p(Paint.Style.STROKE, Ui.MARK, 1.2f * hair);
         c.drawCircle(cx0, cy0, pr, this.p);
         c.drawLine(cx0 - pr * 0.5f, cy0, cx0 + pr * 0.5f, cy0, this.p);
         c.drawLine(cx0, cy0 - pr * 0.5f, cx0, cy0 + pr * 0.5f, this.p);

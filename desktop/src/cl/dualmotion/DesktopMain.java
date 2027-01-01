@@ -3,6 +3,7 @@ package cl.dualmotion;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Skin;
 import android.net.Uri;
 import android.widget.Toast;
 
@@ -60,6 +61,7 @@ public final class DesktopMain {
             if (k != null && k.toString().endsWith(".font")) UIManager.put(k, ui);
 
         Toast.sink = DesktopMain::toast;
+        Theme.onApply = DesktopMain::skin;
         Activity.intents = new Intents();
         // al cerrar: primero terminan los guardados en curso (antes se cortaba el .dmo a medio escribir)
         Activity.onFinished = () -> new Thread(() -> { Files.awaitWrites(30000); System.exit(0); }, "dm-cerrar").start();
@@ -82,6 +84,16 @@ public final class DesktopMain {
         // abrir un .dmo con doble clic (o arrastrándolo al programa)
         if (args.length > 0 && new File(args[0]).isFile())
             SwingUtilities.invokeLater(() -> a.deliverResult(Files.REQ_OPEN, Activity.RESULT_OK, new Intent().setData(Uri.fromFile(new File(args[0])))));
+    }
+
+    /** Los controles y diálogos del PC siguen el tema elegido. */
+    private static void skin() {
+        boolean dark = Theme.current == Theme.DARK;
+        int k = dark ? 0xFFFFFF : 0;
+        Skin.dialog = Ui.DLG; Skin.title = Ui.INK; Skin.message = Ui.DLG_TEXT; Skin.button = Ui.DLG_BTN;
+        Skin.accent = dark ? Ui.ORANGE : Ui.GREEN;
+        Skin.strong = 0xDE000000 | k; Skin.medium = 0x8A000000 | k; Skin.weak = 0x61000000 | k; Skin.rail = 0x40000000 | k;
+        Skin.chip = Ui.CHIP;
     }
 
     // ---------------------------------------------------------------- avisos cortos

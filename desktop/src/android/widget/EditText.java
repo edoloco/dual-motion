@@ -62,8 +62,8 @@ public class EditText extends TextView {
         field.setOpaque(false);
         field.setBorder(BorderFactory.createEmptyBorder());
         field.setText(keep);
-        field.setCaretColor(new Color(0xFF263238, true));
-        field.setSelectionColor(new Color(0x662FA866, true));
+        field.setCaretColor(new Color(android.content.res.Skin.title, true));
+        field.setSelectionColor(new Color((android.content.res.Skin.accent & 0x00FFFFFF) | 0x66000000, true));
         applyFont();
         field.getDocument().addDocumentListener(new DocumentListener() {
             private void fire() {
@@ -169,13 +169,13 @@ public class EditText extends TextView {
     @Override protected void onDraw(Canvas c) {
         float d = getResources().getDisplayMetrics().density;
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(focused ? 0xFF2FA866 : 0x61000000);
+        p.setColor(focused ? android.content.res.Skin.accent : android.content.res.Skin.weak);
         float lw = (focused ? 2 : 1) * d;
         c.drawRect(getPaddingLeft(), getHeight() - lw - d, getWidth() - getPaddingRight(), getHeight() - d, p);
         if (field.getText().isEmpty() && hint != null) {
             Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
             hp.setTextSize(getTextSize());
-            hp.setColor(0x61000000);
+            hp.setColor(android.content.res.Skin.weak);
             java.awt.FontMetrics fm = field.getFontMetrics(field.getFont());
             c.drawText(hint.toString(), getPaddingLeft() + 2, getPaddingTop() + fm.getAscent(), hp);
         }

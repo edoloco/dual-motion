@@ -41,9 +41,9 @@ public class SeekBar extends ProgressBar {
         float x0 = getPaddingLeft() + pad(), x1 = getWidth() - getPaddingRight() - pad();
         float f = (progress - min) / (float) Math.max(1, max - min), x = x0 + (x1 - x0) * f;
         p.setStyle(Paint.Style.FILL);
-        p.setColor(isEnabled() ? 0x40000000 : 0x20000000);
+        p.setColor(isEnabled() ? android.content.res.Skin.rail : android.content.res.Skin.fade(android.content.res.Skin.rail));
         c.drawRoundRect(new RectF(x0, cy - 1.5f * d, x1, cy + 1.5f * d), 2 * d, 2 * d, p);
-        p.setColor(isEnabled() ? 0xFF2FA866 : 0x802FA866);
+        p.setColor(isEnabled() ? android.content.res.Skin.accent : android.content.res.Skin.fade(android.content.res.Skin.accent));
         c.drawRoundRect(new RectF(x0, cy - 1.5f * d, x, cy + 1.5f * d), 2 * d, 2 * d, p);
         c.drawCircle(x, cy, (dragging ? 8 : 7) * d, p);
     }

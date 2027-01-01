@@ -62,7 +62,7 @@ final class Crash {
         String[] lines = all.split("\n");
         StringBuilder shortTxt = new StringBuilder();
         for (int i = 0; i < Math.min(lines.length, 14); i++) shortTxt.append(lines[i]).append('\n');
-        new AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new AlertDialog.Builder(a, Theme.dialog())
                 .setTitle("La última vez DUAL Motion se cerró por un error")
                 .setMessage("Tu trabajo se recupera solo. Copia este detalle y mándalo para arreglarlo:\n\n" + shortTxt)
                 .setPositiveButton("Copiar detalle", (d, w) -> {

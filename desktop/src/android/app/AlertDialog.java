@@ -67,7 +67,7 @@ public class AlertDialog extends Dialog {
             t.setText(title);
             t.setTextSize(19);
             t.setTypeface(Typeface.DEFAULT_BOLD);
-            t.setTextColor(0xFF263238);
+            t.setTextColor(android.content.res.Skin.title);
             t.setPadding(0, 0, 0, (int) dp(10));
             body.addView(t, new LinearLayout.LayoutParams(-1, -2));
         }
@@ -75,7 +75,7 @@ public class AlertDialog extends Dialog {
             msgView = new TextView(ctx);
             msgView.setText(message);
             msgView.setTextSize(15);
-            msgView.setTextColor(0xFF424242);
+            msgView.setTextColor(android.content.res.Skin.message);
             msgView.setPadding(0, 0, 0, (int) dp(8));
             body.addView(msgView, new LinearLayout.LayoutParams(-1, -2));
         }
@@ -85,7 +85,7 @@ public class AlertDialog extends Dialog {
                 TextView it = new TextView(ctx);
                 it.setText(items[i]);
                 it.setTextSize(15.5f);
-                it.setTextColor(0xFF263238);
+                it.setTextColor(android.content.res.Skin.title);
                 it.setGravity(Gravity.CENTER_VERTICAL);
                 it.setPadding((int) dp(4), (int) dp(11), (int) dp(4), (int) dp(11));
                 it.setOnClickListener(v -> { dismiss(); if (itemsL != null) itemsL.onClick(this, k); });
@@ -110,7 +110,7 @@ public class AlertDialog extends Dialog {
                 b.setText(btnText[i].toString().toUpperCase());
                 b.setTextSize(14);
                 b.setTypeface(Typeface.DEFAULT_BOLD);
-                b.setTextColor(0xFF1E8A4F);
+                b.setTextColor(android.content.res.Skin.button);
                 GradientDrawable g = new GradientDrawable();
                 g.setColor(0x00000000);
                 g.setCornerRadius(dp(6));

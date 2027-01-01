@@ -442,7 +442,7 @@ final class Files {
     static void recoverDialog(MotionActivity a) {
         java.io.File[] all = recoverDir(a).listFiles((d, n) -> n.endsWith(".dmo"));
         if (all == null || all.length == 0) {
-            new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+            new android.app.AlertDialog.Builder(a, Theme.dialog())
                     .setTitle("Recuperar trabajo")
                     .setMessage("No hay copias todavía. Cada vez que abres otro archivo, empiezas uno nuevo o llega un "
                             + "proyecto del teléfono, lo que tenías abierto queda aquí, aunque no lo hayas guardado.")
@@ -462,7 +462,7 @@ final class Files {
                     ? n.substring(8, 10) + "-" + n.substring(5, 7) + " " + n.substring(11, 13) + ":" + n.substring(14, 16) + "  ·  " + bases[i]
                     : n;
         }
-        new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new android.app.AlertDialog.Builder(a, Theme.dialog())
                 .setTitle("Recuperar trabajo (lo que estaba abierto)")
                 .setItems(names, (d, w) -> {
                     final java.io.File f = fs[w];
@@ -553,7 +553,7 @@ final class Files {
     static void openFailed(MotionActivity a, Uri u) {
         final String why = lastError == null ? "motivo desconocido" : lastError;
         final String name = displayName(a, u);
-        new android.app.AlertDialog.Builder(a, android.R.style.Theme_Material_Light_Dialog_Alert)
+        new android.app.AlertDialog.Builder(a, Theme.dialog())
                 .setTitle("No se pudo abrir " + name)
                 .setMessage("Motivo: " + why + "\n\nSi el archivo es de DUAL Motion, copia este detalle y mándalo junto con el archivo.")
                 .setPositiveButton("OK", null)

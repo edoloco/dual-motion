@@ -97,7 +97,7 @@ public final class TimelineView extends View {
         int cur = host.shownFrame();
         clampScroll();
         int w = getWidth(), h = getHeight();
-        c.drawColor(0xFFFFFFFF);
+        c.drawColor(Ui.PAPER);
 
         int f0 = Math.max(0, (int) (scrollX / cellW)), f1 = f0 + gridW() / cellW + 2;
 
@@ -105,7 +105,7 @@ public final class TimelineView extends View {
         c.save();
         c.clipRect(0, headerH, w, h);
         java.util.List<MDoc.Layer> T = host.layers();
-        if (host.st().inSymbol()) { p.setStyle(Paint.Style.FILL); p.setColor(0xFFF3EEFB); c.drawRect(0, headerH, nameW, h, p); }
+        if (host.st().inSymbol()) { p.setStyle(Paint.Style.FILL); p.setColor(Ui.TL_SYM); c.drawRect(0, headerH, nameW, h, p); }
         for (int l = 0; l < T.size(); l++) {
             float y = headerH + l * rowH - scrollY;
             if (y > h || y + rowH < headerH) continue;
@@ -113,7 +113,7 @@ public final class TimelineView extends View {
             if (L.audio) drawAudio(c, L, l, y, f0, f1);
             else drawFrames(c, L, l, y, f0, f1, st, cur);
             drawName(c, L, l == st.layer, y);
-            p.setColor(0xFFDDDDDD);
+            p.setColor(Ui.TL_ROW);
             p.setStrokeWidth(dp);
             c.drawLine(0, y + rowH, w, y + rowH, p);
         }
@@ -123,7 +123,7 @@ public final class TimelineView extends View {
         drawLayerDrag(c);
         // ---- regla de fotogramas y cabezal
         drawRuler(c, f0, f1, cur, w);
-        p.setColor(0xFFBDBDBD);
+        p.setColor(Ui.TL_LINE);
         p.setStrokeWidth(dp);
         c.drawLine(nameW, 0, nameW, h, p);
         float px = cellX(cur) + cellW / 2f;
@@ -147,19 +147,19 @@ public final class TimelineView extends View {
             // como en Flash 8: el tramo interpolado va de clave a clave, el clave final incluido (es la referencia)
             Integer pk = L.keys.containsKey(f) ? L.keys.lowerKey(f) : null;
             boolean tweenEnd = pk != null && L.keys.get(pk).tween;
-            int bg = inSpan ? (tw || tweenEnd ? 0xFFCDC2F2 : content ? 0xFFD9D9D9 : 0xFFFFFFFF)
-                    : ((f + 1) % 5 == 0 ? 0xFFEDEDED : 0xFFF8F8F8);
+            int bg = inSpan ? (tw || tweenEnd ? Ui.TL_TWEEN : content ? Ui.TL_FILL : Ui.TL_EMPTY)
+                    : ((f + 1) % 5 == 0 ? Ui.TL_FIVE : Ui.TL_CELL);
             p.setStyle(Paint.Style.FILL);
             p.setColor(bg);
             c.drawRect(x, y, x + cellW, y + rowH, p);
             boolean selected = l == st.layer && f == st.frame;
-            if (selected) { p.setColor(0xFF303030); c.drawRect(x, y + dp, x + cellW, y + rowH - dp, p); }
+            if (selected) { p.setColor(Ui.TL_CUR); c.drawRect(x, y + dp, x + cellW, y + rowH - dp, p); }
             // líneas: en los tramos solo al empezar un clave
-            p.setColor(inSpan ? 0xFF9E9E9E : 0xFFE3E3E3);
+            p.setColor(inSpan ? Ui.TL_KEYLINE : Ui.TL_CELLLINE);
             p.setStrokeWidth(dp);
             if (!inSpan || L.keys.containsKey(f)) c.drawLine(x, y, x, y + rowH, p);
             float mx = x + cellW / 2f, my = y + rowH - 9 * dp;
-            int ink = selected ? 0xFFFFFFFF : 0xFF000000;
+            int ink = selected ? 0xFFFFFFFF : Ui.TL_INK;
             p.setColor(ink);
             p.setStrokeWidth(1.2f * dp);
             p.setStyle(Paint.Style.STROKE);
@@ -189,7 +189,7 @@ public final class TimelineView extends View {
             }
             if (f == L.len - 1) { // fin de la capa
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(0xFF9E9E9E);
+                p.setColor(Ui.TL_KEYLINE);
                 c.drawRect(x + cellW - dp, y, x + cellW, y + rowH, p);
             }
         }
@@ -199,7 +199,7 @@ public final class TimelineView extends View {
 
     private void drawName(Canvas c, MDoc.Layer L, boolean selected, float y) {
         p.setStyle(Paint.Style.FILL);
-        p.setColor(selected ? Ui.GREEN : 0xFFFFFFFF);
+        p.setColor(selected ? Ui.GREEN : Ui.PAPER);
         c.drawRect(0, y, nameW, y + rowH, p);
         int ink = selected ? 0xFFFFFFFF : Ui.INK;
         tp.setColor(ink);
@@ -222,7 +222,7 @@ public final class TimelineView extends View {
         }
         // candado
         if (L.lock) lockIcon(c, lx, cy, ink);
-        else { p.setColor(selected ? 0xAAFFFFFF : 0xFF9E9E9E); c.drawCircle(lx, cy, 2.4f * dp, p); }
+        else { p.setColor(selected ? 0xAAFFFFFF : Ui.OFF); c.drawCircle(lx, cy, 2.4f * dp, p); }
         if (L.audio) { p.setStyle(Paint.Style.FILL); return; }
         // contorno: cuadrado del color de la capa (hueco = modo contorno)
         p.setColor(L.color);
@@ -247,7 +247,7 @@ public final class TimelineView extends View {
 
     private void drawRuler(Canvas c, int f0, int f1, int cur, int w) {
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFFEFEFEF);
+        p.setColor(Ui.TL_HEAD);
         c.drawRect(0, 0, w, headerH, p);
         // botones de capas y encabezados de columnas
         tp.setColor(Ui.INK);
@@ -256,7 +256,7 @@ public final class TimelineView extends View {
         tp.setTextSize(17 * dp);
         c.drawText("＋", 8 * dp, ty + 2 * dp, tp);
         c.drawText("−", 38 * dp, ty + 2 * dp, tp);
-        tp.setColor(0xFF1E88E5);
+        tp.setColor(Ui.NOTE);
         c.drawText("♪", 68 * dp, ty + 2 * dp, tp);
         tp.setColor(Ui.INK);
         tp.setTextSize(13 * dp);
@@ -283,13 +283,13 @@ public final class TimelineView extends View {
         tp.setFakeBoldText(false);
         for (int f = f0; f <= f1; f++) {
             float x = cellX(f);
-            p.setColor(0xFFBDBDBD);
+            p.setColor(Ui.TL_LINE);
             p.setStrokeWidth(dp);
             float tick = (f + 1) % 5 == 0 ? 8 * dp : 4 * dp;
             c.drawLine(x, headerH - tick, x, headerH, p);
             if (f == 0 || (f + 1) % 5 == 0) {
                 String s = String.valueOf(f + 1);
-                tp.setColor(0xFF616161);
+                tp.setColor(Ui.TL_NUM);
                 c.drawText(s, x + cellW / 2f - tp.measureText(s) / 2, headerH - 10 * dp, tp);
             }
         }
@@ -306,7 +306,7 @@ public final class TimelineView extends View {
         c.restore();
         tp.setTextSize(13 * dp);
         tp.setFakeBoldText(false);
-        p.setColor(0xFFBDBDBD);
+        p.setColor(Ui.TL_LINE);
         p.setStrokeWidth(dp);
         c.drawLine(0, headerH, w, headerH, p);
     }
@@ -498,7 +498,7 @@ public final class TimelineView extends View {
         c.drawCircle(4 * dp, ly, 4 * dp, p);
         // la capa "en la mano"
         float top = layerDragY - rowH / 2f;
-        p.setColor(0xE6F57C1F);
+        p.setColor((Ui.FILL & 0x00FFFFFF) | 0xE6000000);
         r.set(2 * dp, top, nameW - 2 * dp, top + rowH);
         c.drawRoundRect(r, 6 * dp, 6 * dp, p);
         tp.setColor(0xFFFFFFFF);
@@ -520,9 +520,9 @@ public final class TimelineView extends View {
         c.save();
         c.clipRect(nameW, y, getWidth(), y + rowH);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(L.vis ? 0xFFEEF5FD : 0xFFF4F4F4);
+        p.setColor(L.vis ? Ui.SND_ROW : Ui.FIELD);
         c.drawRect(nameW, y, getWidth(), y + rowH, p);
-        p.setColor(0xFFDCE6F0);
+        p.setColor(Ui.SND_LINE);
         p.setStrokeWidth(dp);
         for (int f = f0; f <= f1; f++) if ((f + 1) % 5 == 0) { float x = cellX(f) + cellW; c.drawLine(x, y, x, y + rowH, p); }
         for (int i = 0; i < L.clips.size(); i++) {
@@ -536,10 +536,10 @@ public final class TimelineView extends View {
             long t = (long) cur * 1000 / host.doc().fps;
             for (MDoc.Clip k : L.clips) if (t > k.at && t < k.end()) {
                 float x = msX(t);
-                p.setColor(0xFFD32F2F);
+                p.setColor(Ui.DANGER);
                 p.setStrokeWidth(1.5f * dp);
                 for (float yy = y + 3 * dp; yy < y + rowH - 3 * dp; yy += 6 * dp) c.drawLine(x, yy, x, Math.min(yy + 3 * dp, y + rowH - 3 * dp), p);
-                tp.setColor(0xFFD32F2F);
+                tp.setColor(Ui.DANGER);
                 tp.setTextSize(11 * dp);
                 c.drawText("✂", x + 2 * dp, y + rowH - 6 * dp, tp);
                 tp.setTextSize(13 * dp);
@@ -554,13 +554,13 @@ public final class TimelineView extends View {
         if (x1 < nameW || x0 > getWidth()) return;
         r.set(x0, y + 3 * dp, x1, y + rowH - 3 * dp);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(!on ? 0xFFE0E0E0 : sel ? 0xFF90CAF9 : 0xFFBBDEFB);
+        p.setColor(!on ? Ui.SUNK : sel ? Ui.CLIP_SEL : Ui.CLIP);
         c.drawRoundRect(r, 4 * dp, 4 * dp, p);
         // forma de onda (un pico cada 10 ms)
         float[] pk = Sounds.peaks(k.s);
         float pxPerMs = host.doc().fps / 1000f * cellW;
         float mid = r.centerY(), half = r.height() / 2 - 2 * dp;
-        p.setColor(on ? 0xFF1565C0 : 0xFF9E9E9E);
+        p.setColor(on ? Ui.SOUND : Ui.OFF);
         p.setStrokeWidth(Math.max(1, dp));
         if (pk != null) {
             float step = Math.max(1.5f * dp, pxPerMs * Sounds.PEAK_MS);
@@ -574,7 +574,7 @@ public final class TimelineView extends View {
         }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(sel ? 2.2f * dp : dp);
-        p.setColor(sel ? 0xFF0D47A1 : 0xFF1E88E5);
+        p.setColor(sel ? Ui.CLIP_INK : Ui.NOTE);
         c.drawRoundRect(r, 4 * dp, 4 * dp, p);
         if (sel) { // manillas para recortar
             p.setStyle(Paint.Style.FILL);
@@ -585,7 +585,7 @@ public final class TimelineView extends View {
         MDoc.Sound snd = host.doc().sound(k.s);
         String label = snd == null ? "?" : pk == null ? snd.name + " (cargando…)" : snd.name;
         tp.setTextSize(10 * dp);
-        tp.setColor(0xFF0D47A1);
+        tp.setColor(Ui.CLIP_INK);
         if (x1 - x0 > 30 * dp) {
             c.save();
             c.clipRect(r);

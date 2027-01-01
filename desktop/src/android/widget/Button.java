@@ -11,7 +11,7 @@ public class Button extends TextView {
         float d = c.getResources().getDisplayMetrics().density;
         setPadding((int) (16 * d), (int) (8 * d), (int) (16 * d), (int) (8 * d));
         android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-        g.setColor(0x14000000);
+        g.setColor(android.content.res.Skin.chip);
         g.setCornerRadius(6 * d);
         setBackground(g);
     }
