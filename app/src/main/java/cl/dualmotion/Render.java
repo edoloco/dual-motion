@@ -100,6 +100,22 @@ public final class Render {
         return r;
     }
 
+    /** Rectángulo derecho (sin girar) que ocupa la forma después de aplicarle m, ajustado a su contorno. */
+    public static RectF boundsIn(MDoc.Shape s, Matrix m) {
+        RectF r = new RectF();
+        if (s.isObj() || s.isText()) { m.mapRect(r, bounds(s)); return r; }
+        Path q = new Path();
+        path(s).transform(m, q);
+        q.computeBounds(r, true);
+        if (s.stroke != 0) { // medio grosor del trazo, también girado y escalado
+            float[] v = new float[9];
+            m.getValues(v);
+            r.inset(-s.width / 2 * (float) Math.hypot(v[Matrix.MSCALE_X], v[Matrix.MSKEW_X]),
+                    -s.width / 2 * (float) Math.hypot(v[Matrix.MSKEW_Y], v[Matrix.MSCALE_Y]));
+        }
+        return r;
+    }
+
     /**
      * Dibuja una forma. tint != 0: todo de ese color (papel cebolla); outline != 0: solo contorno fino
      * (modo contorno de la capa).
