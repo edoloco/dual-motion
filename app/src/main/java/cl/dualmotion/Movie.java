@@ -162,7 +162,7 @@ final class Movie {
             File tmp = new File(c.getFilesDir(), "pelicula.json.tmp");
             try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(json.getBytes(StandardCharsets.UTF_8)); }
             //noinspection ResultOfMethodCallIgnored
-            tmp.renameTo(indexFile(c));
+            Files.replace(tmp, indexFile(c));
         } catch (Exception ignored) { }
     }
 

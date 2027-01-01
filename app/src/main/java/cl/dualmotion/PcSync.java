@@ -167,7 +167,7 @@ final class PcSync {
                 if (!LinkService.isConnected()) { fail("Sin conexión con el PC"); return; }
                 busy = true;
                 setMsg("Mandando al PC…");
-                send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "mesa", true));
+                send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "dev", Notice.deviceName(a), "mesa", true));
                 return;
             }
             setMsg("Buscando DUAL Motion en el PC…\n(en el mismo WiFi, o el PC en la zona WiFi del teléfono)");
@@ -207,7 +207,7 @@ final class PcSync {
                 busy = true;
                 if (net.peer() != null) a.prefs().edit().putString("pcIp", net.peer()).apply();
                 setMsg("Conectado con el PC…");
-                send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged));
+                send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "dev", Notice.deviceName(a)));
             } else if (busy) fail("Se cortó la conexión con el PC");
         }
 
@@ -379,7 +379,7 @@ final class PcSync {
 
         boolean active() { return active; }
 
-        void reset() { active = false; incoming = null; }
+        void reset() { active = false; incoming = null; Notice.end("pc", null); }
 
         void onMessage(JSONObject m) {
             String t = m.optString("t");
@@ -427,11 +427,14 @@ final class PcSync {
                 //noinspection ResultOfMethodCallIgnored
                 incoming.delete();
                 Ui.toast(a, "Llegando «" + name + "» desde el teléfono…");
+                Notice.begin("pc", "Recibiendo «" + name + "» del dual…");
             } else if ("down".equals(dir)) {
                 if (target == null || !target.isFile()) { fail("No encuentro el archivo en el PC"); return; }
                 final File src = target;
+                Notice.begin("pc", "Enviando «" + name + "» al dual…");
                 new Thread(() -> {
                     boolean ok = sendFile(src, pid, LinkService::send, LinkService::queued, null);
+                    Notice.end("pc", null);
                     if (!ok) main.post(() -> fail("No se pudo mandar el archivo al teléfono"));
                 }, "dm-al-telefono").start();
             } else openTarget(true); // iguales: solo abrirlo
@@ -457,6 +460,7 @@ final class PcSync {
 
         /** Abre el archivo del proyecto aquí (si no está ya abierto) y avisa al teléfono. */
         private void openTarget(boolean ack) {
+            Notice.end("pc", null);
             final File f = target;
             if (f == null) { if (ack) fail("No encuentro el archivo en el PC"); return; }
             Runnable after = () -> new Thread(() -> {
@@ -512,6 +516,7 @@ final class PcSync {
 
         private void fail(String why) {
             active = false;
+            Notice.end("pc", null);
             Ui.toast(a, why);
             LinkService.send(msg("moPrjOk", "pid", pid, "ok", false, "why", why));
         }

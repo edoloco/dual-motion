@@ -1,0 +1,124 @@
+package cl.dualmotion;
+
+import android.view.KeyEvent;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+
+import javax.swing.SwingUtilities;
+
+/**
+ * Prueba del programa de PC de verdad (ventana incluida): que no se pierdan dibujos. La corre desktop/test/run.sh,
+ * un paso por proceso, porque varios terminan "de golpe" (halt), como un corte de luz. Ver cada paso en main.
+ */
+public final class Recuperar {
+    static MotionActivity a;
+
+    interface Job { void run() throws Exception; }
+    static void ui(Job j) throws Exception {
+        Throwable[] err = new Throwable[1];
+        SwingUtilities.invokeAndWait(() -> { try { j.run(); } catch (Throwable e) { err[0] = e; } });
+        if (err[0] != null) throw new Exception(err[0]);
+    }
+    static Object call(String m, Object... args) throws Exception {
+        for (Method x : MotionActivity.class.getDeclaredMethods())
+            if (x.getName().equals(m) && x.getParameterCount() == args.length) { x.setAccessible(true); return x.invoke(a, args); }
+        throw new NoSuchMethodException(m);
+    }
+    static Object field(String n) throws Exception { Field f = MotionActivity.class.getDeclaredField(n); f.setAccessible(true); return f.get(a); }
+    static void check(boolean ok, String what) {
+        System.out.println((ok ? "  bien: " : "  MAL: ") + what);
+        if (!ok) Runtime.getRuntime().halt(1);
+    }
+    static int shapes() {
+        int n = 0;
+        for (MDoc.Layer L : a.doc().layers) for (MDoc.Key k : L.keys.values()) n += k.shapes.size();
+        return n;
+    }
+    static void draw(int i) throws Exception {
+        ui(() -> {
+            MDoc.Shape s = new MDoc.Shape();
+            float x = 100 + i * 90;
+            s.n = new float[]{x, 100, x, 100, x, 100, x + 60, 200, x + 60, 200, x + 60, 200};
+            s.stroke = 0xFFF57C1F; s.width = 8;
+            a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", s.toJson()));
+        });
+    }
+    static void snap() throws Exception { ui(() -> call("snapshot", false)); a.awaitDisk(5000); }
+    static void key(int code) throws Exception { ui(() -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code, 0, false, false, false, '\0'))); }
+    static void halt() { System.out.flush(); Runtime.getRuntime().halt(0); }
+
+    public static void main(String[] args) throws Exception {
+        String step = args[0];
+        File data = new File(System.getenv("APPDATA"), "DUAL Motion"), files = new File(data, "files");
+        if (step.equals("rename")) { // solo informa: ¿este sistema reemplaza con File.renameTo?
+            File x = File.createTempFile("dm-a", null), y = File.createTempFile("dm-b", null);
+            System.out.println("  File.renameTo sobre un archivo que ya existe: " + x.renameTo(y));
+            return;
+        }
+        if (step.equals("atascar")) { // como lo dejaban las versiones de antes: la foto nueva quedó en .tmp
+            File f = new File(files, "escenas/e1.json"), t = new File(files, "escenas/e1.json.tmp");
+            java.nio.file.Files.copy(f.toPath(), t.toPath());
+            java.nio.file.Files.write(f.toPath(), "{\"_jgen\":1,\"layers\":[{\"name\":\"Capa 1\",\"len\":1,\"keys\":[]}]}".getBytes(StandardCharsets.UTF_8));
+            return;
+        }
+        DesktopMain.main(new String[0]);
+        for (int i = 0; i < 100 && (DesktopMain.app == null || !DesktopMain.app.isFinishing() && !MotionActivity.visible); i++) Thread.sleep(100);
+        a = DesktopMain.app;
+        Thread.sleep(1500);
+        switch (step) {
+            case "dibujar": // dos copias automáticas seguidas, algo más solo en el diario y corte de golpe
+                check(shapes() == 0, "empieza vacío");
+                draw(0); snap();
+                draw(1); snap();
+                draw(2); a.awaitDisk(5000);
+                halt();
+                break;
+            case "esperan3":
+                check(shapes() == 3, "después del corte están los 3 dibujos (hay " + shapes() + ")");
+                draw(3);
+                Thread.sleep(9000); // la copia automática sale sola
+                check(field("autoAt") != null, "copia automática sola, a los segundos de dibujar");
+                check(new JSONObject(new String(java.nio.file.Files.readAllBytes(new File(files, "escenas/e1.json").toPath()), StandardCharsets.UTF_8))
+                        .toString().split("\"n\":").length - 1 == 4, "el archivo de la copia tiene los 4");
+                halt();
+                break;
+            case "esperan4":
+                check(shapes() == 4, "recupera la foto que una versión anterior dejó sin reemplazar (hay " + shapes() + ")");
+                halt();
+                break;
+            case "suprimir":
+                ui(() -> call("setTool", State.FREE));
+                key(KeyEvent.KEYCODE_FORWARD_DEL);
+                check(shapes() == 0, "Suprimir con transformación libre borra");
+                ui(() -> call("request", new JSONObject().put("op", "undo")));
+                check(shapes() == 4, "y se puede deshacer");
+                ui(() -> a.requestClose());
+                Thread.sleep(500);
+                check(!a.isFinishing(), "cerrar con trabajo sin archivo pregunta en vez de cerrar");
+                android.app.AlertDialog d = (android.app.AlertDialog) field("quitDlg");
+                check(d != null && d.isShowing(), "se ve el aviso Guardar / No guardar / Cancelar");
+                // con archivo: Guardar lo escribe y recién ahí cierra
+                File out = new File(data, "prueba.dmo");
+                ui(() -> { a.prefs().edit().putString("docUri", android.net.Uri.fromFile(out).toString()).putString("docName", "prueba.dmo").apply();
+                    d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick(); });
+                Thread.sleep(20000); // el programa se cierra solo mucho antes
+                check(false, "debió cerrarse después de guardar");
+                break;
+            case "final":
+                File f = new File(data, "prueba.dmo");
+                check(f.isFile() && Files.read(a, android.net.Uri.fromFile(f)) != null, "el .dmo quedó entero");
+                check(shapes() == 4, "al volver a abrir está todo");
+                check(!(Boolean) call("unsaved"), "y figura como guardado");
+                ui(() -> a.requestClose());
+                Thread.sleep(20000);
+                check(false, "sin nada pendiente debió cerrar directo");
+                break;
+        }
+    }
+}

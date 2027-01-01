@@ -57,6 +57,9 @@ public final class JsonPrefs implements SharedPreferences {
         } catch (Exception ignored) { }
     }
 
+    /** Al salir del programa: escribe ya lo que apply() dejó para otro hilo. */
+    public static synchronized void flushAll() { for (JsonPrefs p : open.values()) p.save(); }
+
     @Override public synchronized Map<String, ?> getAll() { return new HashMap<>(map); }
     @Override public synchronized String getString(String k, String d) { Object v = map.get(k); return v instanceof String ? (String) v : d; }
     @Override public synchronized int getInt(String k, int d) { Object v = map.get(k); return v instanceof Number ? ((Number) v).intValue() : d; }
