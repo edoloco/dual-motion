@@ -542,6 +542,10 @@ el código no usa `R`).
   tenía abierto queda guardado (en su archivo, o como "Sin guardar fecha.dmo"). Un teléfono que viene a mandar
   (`syncPeer`) no se toma como mesa (no recibe moFull ni avisos de mesa).
 - Prueba en un solo PC: dos programas, uno con `-Ddm.phone=true` (hace de teléfono) y prefs pcIp=127.0.0.1.
+  Es lo que hace `desktop/test/cl/dualmotion/Enviar.java` (al final de `run.sh`).
+- Si el archivo del proyecto abierto no se puede leer o escribir (se movió, se borró, sin permiso, cortado), `Phone.rescue`
+  escribe lo abierto en un archivo nuevo (`docUri` cambia, sigue unido al mismo `pid`) y lo manda; el que falla no se toca.
+  Con un archivo elegido de la memoria no hay de dónde rescatar: se muestra el motivo (`Files.lastError`).
 
 ## Tabletas digitalizadoras y presión
 - Pincel con presión: cada punto lleva {x, y, presión}; presión = -1 con dedo o mouse (ancho parejo).

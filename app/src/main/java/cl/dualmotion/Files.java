@@ -350,10 +350,21 @@ final class Files {
     /**
      * Huella del CONTENIDO de un .dmo (cada parte por nombre y bytes, en orden; sin las fechas del zip). Volver a
      * guardar lo mismo da la misma huella: así se sabe si un lado cambió desde la última sincronización.
+     * Como read: espera el guardado en curso y reintenta. Si no se puede, null y el motivo en lastError.
      */
     static String contentHash(Context c, Uri u) {
+        for (int t = 0; t < 3; t++) {
+            if (t > 0) try { Thread.sleep(400); } catch (InterruptedException e) { break; }
+            String h;
+            synchronized (Files.class) { h = hashOnce(c, u); }
+            if (h != null) { lastError = null; return h; }
+        }
+        return null;
+    }
+
+    private static String hashOnce(Context c, Uri u) {
         try (InputStream raw = c.getContentResolver().openInputStream(u)) {
-            if (raw == null) return null;
+            if (raw == null) { lastError = "el teléfono no entregó el archivo"; return null; }
             java.util.TreeMap<String, byte[]> parts = new java.util.TreeMap<>();
             try (ZipInputStream z = new ZipInputStream(new java.io.BufferedInputStream(raw, 1 << 16))) {
                 ZipEntry e;
@@ -365,7 +376,7 @@ final class Files {
                     parts.put(e.getName(), md.digest());
                 }
             }
-            if (parts.isEmpty()) return null;
+            if (parts.isEmpty()) { lastError = "está vacío o no es un proyecto de DUAL Motion"; return null; }
             java.security.MessageDigest all = java.security.MessageDigest.getInstance("SHA-1");
             for (java.util.Map.Entry<String, byte[]> e : parts.entrySet()) {
                 all.update(e.getKey().getBytes(StandardCharsets.UTF_8));
@@ -374,7 +385,14 @@ final class Files {
             StringBuilder sb = new StringBuilder();
             for (byte b : all.digest()) sb.append(String.format("%02x", b));
             return sb.toString();
-        } catch (Throwable e) { return null; }
+        } catch (SecurityException e) {
+            lastError = "el teléfono ya no da permiso para abrir ese archivo";
+        } catch (java.io.FileNotFoundException e) {
+            lastError = "el archivo ya no está donde estaba";
+        } catch (java.io.EOFException | java.util.zip.ZipException e) {
+            lastError = "el archivo está cortado o dañado";
+        } catch (Throwable e) { lastError = e.toString(); }
+        return null;
     }
 
     /** Copia un archivo a u (reemplaza lo que había). */
