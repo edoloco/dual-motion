@@ -84,7 +84,13 @@ public final class Recuperar {
     }
     static void halt() { System.out.flush(); Runtime.getRuntime().halt(0); }
 
-    public static void main(String[] args) throws Exception {
+    /** Si un paso se cae, se ve por qué y termina (con la ventana abierta, el programa quedaba esperando para siempre). */
+    public static void main(String[] args) {
+        try { run(args); }
+        catch (Throwable e) { e.printStackTrace(System.out); System.out.flush(); Runtime.getRuntime().halt(1); }
+    }
+
+    private static void run(String[] args) throws Exception {
         String step = args[0];
         File data = new File(System.getenv("APPDATA"), "DUAL Motion"), files = new File(data, "files");
         if (step.equals("rename")) { // solo informa: ¿este sistema reemplaza con File.renameTo?
@@ -271,10 +277,11 @@ public final class Recuperar {
                 stroke(140, 60, 260, 220);
                 android.graphics.RectF er = new android.graphics.RectF();
                 for (MDoc.Shape z : a.doc().layers.get(0).keys.get(0).shapes) if (z.fill != 0) er.union(Render.bounds(z));
-                check(Math.abs(er.left - 100) < 1.5f && Math.abs(er.top - 80) < 1.5f && Math.abs(er.right - 300) < 1.5f && Math.abs(er.bottom - 200) < 1.5f, "borrar por el medio de un rectángulo no le come las esquinas (" + er + ")");
+                float m = 1 + 0.6f / (Float) stageField("s"); // el mouse cae en píxeles enteros: con la mesa chica, más margen
+                check(Math.abs(er.left - 100) < m && Math.abs(er.top - 80) < m && Math.abs(er.right - 300) < m && Math.abs(er.bottom - 200) < m, "borrar por el medio de un rectángulo no le come las esquinas (" + er + ")");
                 er = new android.graphics.RectF(200, 140, 200, 140);
                 for (MDoc.Shape z : a.doc().layers.get(0).keys.get(0).shapes) er.union(Render.bounds(z));
-                check(er.left > 97 && er.top > 77 && er.right < 303 && er.bottom < 203, "ni le deja rulos en el borde (" + er + ")");
+                check(er.left > 98 - m && er.top > 78 - m && er.right < 302 + m && er.bottom < 202 + m, "ni le deja rulos en el borde (" + er + ")");
                 photo("borrar.png");
 
                 clean(State.PENCIL, 12);
@@ -322,7 +329,7 @@ public final class Recuperar {
     static void clean(int tool, float width) throws Exception {
         ui(() -> { a.submit(new JSONObject().put("op", "new")); a.st().width = width; call("setTool", tool); });
     }
-    static final java.util.Random rnd = new java.util.Random(7);
+    static final java.util.Random rnd = new java.util.Random(Long.getLong("dm.azar", 7));
     /** Un trazo a pulso por esos puntos: el mouse avanza de a poco, tiembla y cae en píxeles enteros. */
     static void stroke(float... p) throws Exception {
         java.util.ArrayList<float[]> q = new java.util.ArrayList<>();
