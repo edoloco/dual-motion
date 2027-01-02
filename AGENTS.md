@@ -536,6 +536,8 @@ el código no usa `R`).
   `--enable-preview --enable-native-access=ALL-UNNAMED`). Contexto del sistema sin mensajes: el lápiz sigue
   moviendo el cursor; se leen los paquetes (status, cursor, buttons, pressure) cada 4 ms → `android.view.Pen`, y
   `View.touch` arma el MotionEvent con esa presión y tipo. Goma = TPS_INVERT. Sin WinTab: el lápiz es un mouse.
+  Con `invokeExact` hay que recibir siempre el resultado con su tipo (`int x = (int) h.invokeExact(…)`): como instrucción
+  suelta compila, pero lanza WrongMethodTypeException al correr (así estuvo sin presión hasta ene. 2027).
   Se arranca por reflexión desde DesktopMain (si falla, nada se rompe).
 
 ## PC: vista previa sin franjas (tearing)
@@ -643,6 +645,8 @@ el código no usa `R`).
 - `Notice.progress(texto, 0..1, alTocar)`: avance de la versión nueva, pintado en la barra del naranja al verde
   (`Bar.loadColor`); en 1 queda verde hasta que se instala y tocarla ofrece reiniciar.
 - La versión va al pie de las herramientas (`buildTools`, solo PC).
+- Acerca de (`about`, PC y teléfonos): qué es, "Creado por Edoloco el 31 de octubre de 2026" (fecha de la etapa 1),
+  actualización con su fecha (`versionDate`, sale del número) y el estado del lápiz (`dm.tablet`) o el papel del teléfono.
 - Panel de propiedades: `divider(col)` separa las secciones. Efectos: cada uno con + / − (`fxSection`, prefs `fxGlowOpen` y
   `fxShadOpen`) y deslizadores (`FxRow`), que aplican al soltar (un solo ↶) y prenden el efecto si estaba apagado. Sobre
   ellos la rueda del mouse desplaza el panel, no cambia el valor.

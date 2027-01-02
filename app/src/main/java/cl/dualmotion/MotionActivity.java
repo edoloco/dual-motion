@@ -3943,16 +3943,26 @@ public final class MotionActivity extends Activity
     }
 
     void about() {
-        String v = "?";
-        try { v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        String v = Updater.installed(this), when = versionDate(v);
+        String txt = "DUAL Motion es un programa de animación simple, de pantalla dual.\n\n"
+                + "Creado por Edoloco el 31 de octubre de 2026.\n"
+                + "Actualización " + v + (when.isEmpty() ? "." : ", del " + when + ".") + "\n\n"
+                + (desk ? "Lápiz digital: " + System.getProperty("dm.tablet", "sin revisar") + "."
+                        : "Papel de este teléfono: " + roleName() + ".");
         new AlertDialog.Builder(this, Theme.dialog())
-                .setTitle("DUAL Motion " + v)
-                .setMessage(desk
-                        ? "Animación al estilo de Flash 8, para Windows.\n\nTableta digitalizadora: "
-                                + System.getProperty("dm.tablet", "sin revisar") + "\n(Con un lápiz que dé presión, el pincel se afina o engruesa.)"
-                        : "Animación en dos pantallas.\nArriba: herramientas y línea de tiempo.\n"
-                        + "Abajo: la mesa de trabajo.\n\nPapel de este teléfono: " + roleName())
+                .setTitle("Acerca de DUAL Motion").setMessage(txt)
                 .setPositiveButton("Listo", null).show();
+    }
+
+    /** El número de actualización lleva su fecha: "0.270101.2314" → "1 de enero de 2027" ("" si no la trae). */
+    static String versionDate(String v) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("0\\.(\\d\\d)(\\d\\d)(\\d\\d)\\.\\d+").matcher(v == null ? "" : v);
+        if (!m.matches()) return "";
+        String[] months = {"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+                "octubre", "noviembre", "diciembre"};
+        int mo = Integer.parseInt(m.group(2));
+        if (mo < 1 || mo > 12) return "";
+        return Integer.parseInt(m.group(3)) + " de " + months[mo - 1] + " de 20" + m.group(1);
     }
 
     private String roleName() { return isView() ? "Principal" : isEdit() ? "Extendido" : "Un solo teléfono"; }

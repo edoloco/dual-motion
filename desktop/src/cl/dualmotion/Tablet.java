@@ -44,7 +44,7 @@ final class Tablet {
         if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")) { status("no es Windows"); return; }
         Thread t = new Thread(() -> {
             try { run(frame); }
-            catch (Throwable e) { status("no encontré el driver con WinTab (" + e.getClass().getSimpleName() + "): el lápiz funciona como mouse, sin presión"); }
+            catch (Throwable e) { status("no se pudo leer la presión (" + e.getClass().getSimpleName() + "); funciona como mouse"); }
         }, "dm-tableta");
         t.setDaemon(true);
         t.start();
@@ -53,7 +53,9 @@ final class Tablet {
     private static void run(java.awt.Frame frame) throws Throwable {
         Linker L = Linker.nativeLinker();
         Arena arena = Arena.global();
-        SymbolLookup wt = SymbolLookup.libraryLookup("wintab32", arena); // falla si no hay driver con WinTab
+        SymbolLookup wt;
+        try { wt = SymbolLookup.libraryLookup("wintab32", arena); }
+        catch (IllegalArgumentException e) { status("sin driver de tableta (WinTab); funciona como mouse, sin presión"); return; }
         SymbolLookup u32 = SymbolLookup.libraryLookup("user32", arena);
         MethodHandle info = L.downcallHandle(wt.find("WTInfoA").orElseThrow(), FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS));
         MethodHandle open = L.downcallHandle(wt.find("WTOpenA").orElseThrow(), FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS, JAVA_INT));
@@ -62,7 +64,8 @@ final class Tablet {
         MethodHandle close = L.downcallHandle(wt.find("WTClose").orElseThrow(), FunctionDescriptor.of(JAVA_INT, ADDRESS));
         MethodHandle findWindow = L.downcallHandle(u32.find("FindWindowW").orElseThrow(), FunctionDescriptor.of(ADDRESS, ADDRESS, ADDRESS));
 
-        if ((int) info.invokeExact(0, 0, MemorySegment.NULL) == 0) { status("WinTab sin tableta"); return; }
+        // invokeExact exige recibir el resultado con su tipo, aunque no se use: si no, WrongMethodTypeException
+        if ((int) info.invokeExact(0, 0, MemorySegment.NULL) == 0) { status("no hay una tableta conectada; funciona como mouse, sin presión"); return; }
 
         // la ventana del programa (WinTab la pide como dueña del contexto)
         MemorySegment hwnd = MemorySegment.NULL;
@@ -77,19 +80,19 @@ final class Tablet {
 
         // presión máxima del lápiz
         MemorySegment axis = arena.allocate(16);
-        info.invokeExact(WTI_DEVICES, DVC_NPRESSURE, axis);
-        int maxP = Math.max(1, axis.get(JAVA_INT, 4));
+        int axisSize = (int) info.invokeExact(WTI_DEVICES, DVC_NPRESSURE, axis);
+        int maxP = axisSize == 0 ? 1023 : Math.max(1, axis.get(JAVA_INT, 4));
 
         // contexto del sistema (el lápiz sigue moviendo el cursor), sin mensajes: se leen los paquetes acá
         MemorySegment lc = arena.allocate(LC_SIZE + 64);
-        info.invokeExact(WTI_DEFSYSCTX, 0, lc);
+        if ((int) info.invokeExact(WTI_DEFSYSCTX, 0, lc) == 0) { status("el driver no respondió; funciona como mouse, sin presión"); return; }
         lc.set(JAVA_INT, LC_OPTIONS, lc.get(JAVA_INT, LC_OPTIONS) & ~CXO_MESSAGES);
         lc.set(JAVA_INT, LC_PKTDATA, PKT);
         lc.set(JAVA_INT, LC_PKTMODE, 0);
         lc.set(JAVA_INT, LC_MOVEMASK, PKT);
         MemorySegment ctx = (MemorySegment) open.invokeExact(hwnd, lc, 1);
-        if (ctx.address() == 0) { status("WinTab no abrió el contexto"); return; }
-        status("tableta lista (presión hasta " + maxP + ")");
+        if (ctx.address() == 0) { status("el driver no dejó leer la presión; funciona como mouse"); return; }
+        status("listo, con presión (" + (maxP + 1) + " niveles)");
 
         // al volver al programa, el contexto queda arriba (si no, otro programa se queda con la tableta)
         final MemorySegment fctx = ctx;
