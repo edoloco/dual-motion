@@ -517,8 +517,10 @@ el código no usa `R`).
 ## Espacio = mano; tocar el punto del clave selecciona su contenido
 - Mantener presionado el espacio activa la Mano; al soltarlo vuelve la herramienta anterior (`spaceTool`).
   Con la vista previa abierta, el espacio sigue pausando. Enter reproduce.
-- Tocar un fotograma clave en la línea de tiempo → `Host.keyTapped` → herramienta Selección (si no hay una de
-  selección) + `cmd("selAll")` → `StageView.selectAll()`. Supr / Retroceso borra la selección.
+- Tocar un fotograma clave en la línea de tiempo → `Host.keyTapped` → con Selección, Subselección o Transformación
+  libre, `cmd("selAll")` → `StageView.selectAll()`; Supr / Retroceso borra la selección. Con cualquier otra herramienta
+  solo cambia de capa y fotograma: **elegir capas o fotogramas nunca cambia la herramienta** ni elige el contenido.
+  Edición › Seleccionar todo (`selectAll`) sí pasa a la flecha.
 
 ## Pincel: dibujo combinado (los rellenos que se tocan quedan unidos)
 - `Brush.paint` (todos los modos menos "Pintar dentro"): los rellenos simples del MISMO color (sin línea, sin

@@ -159,6 +159,16 @@ public final class Recuperar {
         });
         Thread.sleep(250);
     }
+    /** Clic en el nombre de una capa. */
+    static void tlName(int l) throws Exception {
+        int y = (Integer) tlField("headerH") + l * (Integer) tlField("rowH") + (Integer) tlField("rowH") / 2;
+        ui(() -> {
+            java.awt.Component c = ((TimelineView) field("tl")).component();
+            for (int id : new int[]{501, 502})
+                c.dispatchEvent(new java.awt.event.MouseEvent(c, id, System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK, 12, y, 1, false, 1));
+        });
+        Thread.sleep(500); // dos clics seguidos serían "renombrar"
+    }
     /**
      * Sin Robot a propósito: solo el último paso ("teclas") lo usa. Después de una tecla de Robot, Windows no pone al frente
      * la ventana del programa que se abre en seguida, y las teclas del paso siguiente se pierden.
@@ -652,6 +662,18 @@ public final class Recuperar {
                     a.select(0, 0);
                 });
                 check(row(0).equals("0:1 3:2 6:3 9:4 de 12"), "la película de prueba " + row(0));
+                for (int t : new int[]{State.PENCIL, State.BRUSH, State.BUCKET, State.ERASER, State.HAND, State.SUB, State.FREE, State.SEL}) {
+                    ui(() -> { a.select(2, 1); call("setTool", t); });
+                    for (int cl1 = 1; cl1 >= 0; cl1--) {
+                        tlMouse(1, cl1, 3, cl1, 3, false); // un clave de otra capa
+                        boolean arrow = t == State.SUB || t == State.FREE || t == State.SEL;
+                        check(a.st().tool == t && a.st().layer == cl1 && a.st().frame == 3 && sel().equals(arrow ? "[0, 1]" : "[]"),
+                                "elegir la capa " + cl1 + " mantiene la herramienta " + State.NAMES[t] + " " + sel());
+                    }
+                    tlName(1);
+                    check(a.st().tool == t && a.st().layer == 1, "y por su nombre también");
+                }
+                ui(() -> a.select(0, 0));
                 tlMouse(1, 0, 0, 0, 5, false);
                 check(range().equals("[0, 0, 0, 5]") && row(0).equals("0:1 3:2 6:3 9:4 de 12"), "arrastrar desde el primer fotograma elige, no lo mueve " + range());
                 tlMouse(1, 0, 7, 0, 3, false);
@@ -935,7 +957,7 @@ public final class Recuperar {
                 check(clips().equals("[]"), "y Suprimir lo borra");
                 ctrl(KeyEvent.KEYCODE_Z);
                 clipMouse(2000, 2000);
-                ui(() -> { a.select(0, 0); a.keyTapped(0, 0); });
+                ui(() -> { call("setTool", State.SEL); a.select(0, 0); a.keyTapped(0, 0); });
                 key(KeyEvent.KEYCODE_FORWARD_DEL);
                 check(shapes() == 0 && clips().equals("[1500-2500]"), "con un dibujo elegido después, borra el dibujo y no el sonido");
                 halt();
