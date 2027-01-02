@@ -564,6 +564,10 @@ el código no usa `R`).
   `Files.awaitWrites(30000)` antes de salir.
 - Archivos comunes (Uri "file": el PC y los proyectos en carpetas de la app) se escriben en `nombre.dmo.guardando`
   y al final reemplazan al de verdad (`Files.replace`: NIO atómico → NIO → renameTo). Si se corta, queda el anterior.
+- Archivos del selector de Android (content:) no se pueden reemplazar de una: abrirlos para escribir ya los vacía, y si
+  Android cerraba la app ahí (al actualizarla) el .dmo quedaba cortado. `Files.deliver`: primero una copia entera en
+  `files/guardando/`, después se pasa. Si se corta, `Files.finishSaves` lo termina al abrir la app (o deja la copia en
+  Recuperar trabajo). No escribir nunca un .dmo directo a un content:. Prueba: paso `cortes`.
 
 ## Nada se pierde; Esc no cierra; traer un proyecto del teléfono desde el PC
 - PC: Esc ya no cierra el programa (`onBackPressed` con `desk`: cierra vista previa/escenas o quita la selección).

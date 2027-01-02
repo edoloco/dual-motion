@@ -253,7 +253,7 @@ final class Files {
     private static synchronized void zip(Context c, Uri u, DocIO.Capture cap, java.util.List<String[]> parts, String movie) throws Exception {
         // un archivo común (el PC, o un proyecto en las carpetas de la app): se escribe aparte y recién al final
         // reemplaza al de verdad. Si algo corta el guardado (cerrar, un corte de luz), queda el anterior entero.
-        java.io.File target = "file".equals(u.getScheme()) && u.getPath() != null ? new java.io.File(u.getPath()) : null;
+        java.io.File target = fileOf(u);
         if (target != null) {
             java.io.File tmp = new java.io.File(target.getPath() + ".guardando");
             try {
@@ -265,11 +265,103 @@ final class Files {
             }
             return;
         }
+        // un archivo del selector de Android no se puede reemplazar de una: abrirlo para escribir ya lo vacía
+        deliver(c, u, o -> zipTo(o, cap, parts, movie));
+    }
+
+    // ---------------------------------------------------------------- guardar sin que un corte deje el archivo a medias
+    private interface Fill { void to(OutputStream o) throws Exception; }
+
+    /** Solo para pruebas: en el PC, tratar los archivos como los del selector de Android. */
+    static boolean likePhone;
+
+    /** El archivo común de u, o null si es del selector de Android (content:). */
+    private static java.io.File fileOf(Uri u) {
+        return !likePhone && "file".equals(u.getScheme()) && u.getPath() != null ? new java.io.File(u.getPath()) : null;
+    }
+
+    private static java.io.File stashDir(Context c) { return new java.io.File(c.getFilesDir(), "guardando"); }
+
+    /**
+     * Escribe en u pasando por una copia entera dentro de la app (files/guardando: "x.dmo" y "x.uri", a dónde va). Si
+     * Android cierra la app mientras tanto (al actualizarla, por ejemplo), o falló la copia (el archivo viejo sigue
+     * entero) o falló el traspaso, y finishSaves lo termina al volver a abrir. Siempre con el candado de Files.
+     */
+    private static void deliver(Context c, Uri u, Fill fill) throws Exception {
+        java.io.File dir = stashDir(c);
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        String id = Integer.toHexString(u.toString().hashCode());
+        java.io.File tmp = new java.io.File(dir, id + ".tmp"), full = new java.io.File(dir, id + ".dmo"), to = new java.io.File(dir, id + ".uri");
+        try {
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(tmp)) {
+                fill.to(new java.io.FilterOutputStream(o) { // el zip la cierra, pero falta pasarla al disco de verdad
+                    @Override public void write(byte[] b, int off, int len) throws java.io.IOException { out.write(b, off, len); }
+                    @Override public void close() { }
+                });
+                o.getFD().sync();
+            }
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(to)) {
+                o.write(u.toString().getBytes(StandardCharsets.UTF_8));
+                o.getFD().sync();
+            }
+            if (!replace(tmp, full)) throw new java.io.IOException("no se pudo guardar la copia");
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
+        transfer(c, full, u);
+        //noinspection ResultOfMethodCallIgnored
+        full.delete();
+        //noinspection ResultOfMethodCallIgnored
+        to.delete();
+    }
+
+    /** La copia entera al archivo de verdad. */
+    private static void transfer(Context c, java.io.File full, Uri u) throws Exception {
         OutputStream os;
         try { os = c.getContentResolver().openOutputStream(u, "wt"); }
         catch (Exception e) { os = c.getContentResolver().openOutputStream(u, "w"); }
-        if (os == null) throw new Exception("sin salida");
-        zipTo(os, cap, parts, movie);
+        if (os == null) throw new java.io.IOException("sin salida");
+        try (OutputStream o = os; InputStream in = new java.io.FileInputStream(full)) { pour(in, o); }
+    }
+
+    private static void pour(InputStream in, OutputStream o) throws java.io.IOException {
+        byte[] buf = new byte[1 << 16];
+        int n;
+        while ((n = in.read(buf)) > 0) o.write(buf, 0, n);
+    }
+
+    /**
+     * Al abrir la app: termina los guardados que quedaron a medio pasar. Si el archivo ya no se puede escribir, la
+     * copia queda en Recuperar trabajo.
+     */
+    static void finishSaves(Context c) {
+        writer(() -> { synchronized (Files.class) {
+            java.io.File[] fs = stashDir(c).listFiles();
+            if (fs != null) for (java.io.File full : fs) {
+                if (full.getName().endsWith(".tmp")) { //noinspection ResultOfMethodCallIgnored
+                    full.delete(); continue; }
+                if (!full.getName().endsWith(".dmo")) continue;
+                java.io.File to = new java.io.File(full.getPath().substring(0, full.getPath().length() - 4) + ".uri");
+                Uri u = null;
+                try {
+                    u = Uri.parse(new String(java.nio.file.Files.readAllBytes(to.toPath()), StandardCharsets.UTF_8));
+                    transfer(c, full, u);
+                    //noinspection ResultOfMethodCallIgnored
+                    full.delete();
+                } catch (Throwable e) {
+                    String n = "Sin guardar";
+                    try { if (u != null) n = PcSync.baseName(displayName(c, u)); } catch (Throwable ignored) { }
+                    String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss", java.util.Locale.US).format(new java.util.Date(full.lastModified()));
+                    //noinspection ResultOfMethodCallIgnored
+                    recoverDir(c).mkdirs();
+                    if (!replace(full, new java.io.File(recoverDir(c), stamp + " - " + n + ".dmo"))) continue;
+                }
+                //noinspection ResultOfMethodCallIgnored
+                to.delete();
+            }
+        } });
     }
 
     /**
@@ -395,23 +487,21 @@ final class Files {
         return null;
     }
 
-    /** Copia un archivo a u (reemplaza lo que había). */
+    /** Copia un archivo a u (reemplaza lo que había), sin dejarlo a medias si algo lo corta. */
     static boolean copyToUri(Context c, java.io.File from, Uri u) {
-        OutputStream os = null;
-        try {
-            try { os = c.getContentResolver().openOutputStream(u, "wt"); }
-            catch (Exception e) { os = c.getContentResolver().openOutputStream(u, "w"); }
-            if (os == null) return false;
-            try (InputStream in = new java.io.FileInputStream(from)) {
-                byte[] buf = new byte[1 << 16];
-                int n;
-                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+        java.io.File target = fileOf(u);
+        synchronized (Files.class) {
+            if (target == null) {
+                try { deliver(c, u, o -> { try (InputStream in = new java.io.FileInputStream(from)) { pour(in, o); } }); return true; }
+                catch (Exception e) { return false; }
             }
-            os.close();
-            return true;
-        } catch (Exception e) {
-            try { if (os != null) os.close(); } catch (Exception ignored) { }
-            return false;
+            java.io.File tmp = new java.io.File(target.getPath() + ".guardando");
+            try {
+                try (InputStream in = new java.io.FileInputStream(from); OutputStream o = new java.io.FileOutputStream(tmp)) { pour(in, o); }
+                return replace(tmp, target);
+            } catch (Exception e) { return false; }
+            finally { //noinspection ResultOfMethodCallIgnored
+                tmp.delete(); }
         }
     }
 
@@ -594,8 +684,10 @@ final class Files {
         final String name = displayName(a, u);
         new android.app.AlertDialog.Builder(a, Theme.dialog())
                 .setTitle("No se pudo abrir " + name)
-                .setMessage("Motivo: " + why + "\n\nSi el archivo es de DUAL Motion, copia este detalle y mándalo junto con el archivo.")
+                .setMessage("Motivo: " + why + "\n\nPuede haber una copia en "
+                        + MotionActivity.where("Archivo", "Recuperar trabajo sin guardar") + ".\n\nSi el archivo es de DUAL Motion, copia este detalle y mándalo junto con el archivo.")
                 .setPositiveButton("OK", null)
+                .setNegativeButton("Ver copias", (d, w) -> recoverDialog(a))
                 .setNeutralButton("Copiar detalle", (d, w) -> {
                     android.content.ClipboardManager cm = (android.content.ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("DUAL Motion", "Abrir " + name + ": " + why));

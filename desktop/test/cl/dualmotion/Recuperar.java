@@ -871,6 +871,40 @@ public final class Recuperar {
                         && close(Render.bounds(mid.shapes.get(1)), 300, 100, 400, 200), "en una interpolación crea ahí el clave y sigue elegido");
                 halt();
                 break;
+            case "cortes": { // guardar en un archivo del selector de Android: un corte en cualquier momento no lo deja a medias
+                ui(() -> { a.submit(new JSONObject().put("op", "new")); a.prefs().edit().remove("docUri").apply(); });
+                draw(0); draw(1);
+                Files.likePhone = true;
+                File g = new File(data, "corte.dmo"), st = new File(files, "guardando");
+                android.net.Uri gu = android.net.Uri.fromFile(g);
+                boolean[] saved = new boolean[1];
+                ui(() -> Files.writeFile(a, gu, ok -> saved[0] = ok));
+                Files.awaitWrites(5000); ui(() -> { });
+                byte[] whole = java.nio.file.Files.readAllBytes(g.toPath());
+                check(saved[0] && Files.read(a, gu) != null && st.list().length == 0, "guarda entero y no deja restos");
+                String id = Integer.toHexString(gu.toString().hashCode());
+                // se cortó haciendo la copia: el archivo viejo sigue entero
+                java.nio.file.Files.write(new File(st, id + ".tmp").toPath(), java.util.Arrays.copyOf(whole, 50));
+                Files.finishSaves(a); Files.awaitWrites(5000);
+                check(java.util.Arrays.equals(whole, java.nio.file.Files.readAllBytes(g.toPath())) && st.list().length == 0, "corte al hacer la copia: el archivo no se toca");
+                // se cortó al pasarla: el archivo quedó a medias y se termina al volver a abrir
+                java.nio.file.Files.write(g.toPath(), java.util.Arrays.copyOf(whole, whole.length / 3));
+                check(Files.read(a, gu) == null, "(un archivo cortado no se puede abrir)");
+                java.nio.file.Files.write(new File(st, id + ".dmo").toPath(), whole);
+                java.nio.file.Files.write(new File(st, id + ".uri").toPath(), gu.toString().getBytes(StandardCharsets.UTF_8));
+                Files.finishSaves(a); Files.awaitWrites(5000);
+                check(java.util.Arrays.equals(whole, java.nio.file.Files.readAllBytes(g.toPath())) && st.list().length == 0, "corte al pasarla: se termina sola al volver a abrir");
+                // y si el archivo ya no se puede escribir, la copia queda en Recuperar trabajo
+                android.net.Uri lost = android.net.Uri.fromFile(new File(data, "no-existe/perdido.dmo"));
+                java.nio.file.Files.write(new File(st, "x.dmo").toPath(), whole);
+                java.nio.file.Files.write(new File(st, "x.uri").toPath(), lost.toString().getBytes(StandardCharsets.UTF_8));
+                Files.finishSaves(a); Files.awaitWrites(5000);
+                String[] rec = Files.recoverDir(a).list((d2, nm) -> nm.endsWith("perdido.dmo"));
+                check(rec != null && rec.length == 1 && st.list().length == 0, "sin poder escribirlo, queda en Recuperar trabajo");
+                check(Files.copyToUri(a, new File(Files.recoverDir(a), rec[0]), gu) && Files.read(a, gu) != null, "traer la versión del PC pasa por lo mismo");
+                halt();
+                break;
+            }
             case "sonido": // un sonido cortado: Suprimir borra el trozo elegido en la línea de tiempo, y solo ese
                 ui(() -> {
                     a.submit(new JSONObject().put("op", "new"));
