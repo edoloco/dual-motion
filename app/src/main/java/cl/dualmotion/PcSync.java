@@ -245,6 +245,7 @@ final class PcSync {
             if (done) return;
             if (on) {
                 busy = true;
+                if (list != null) list.close();
                 setMsg("Conectado con el PC…");
                 send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "dev", Notice.deviceName(a)));
             } else if (busy) fail("Se cortó la conexión con el PC");

@@ -13,8 +13,18 @@ import java.nio.charset.StandardCharsets;
  */
 public final class Enviar {
     public static void main(String[] args) {
-        try { if (args[0].equals("pc")) DesktopMain.main(new String[0]); else phone(new File(args[1])); }
+        try { if (args[0].equals("pc")) pc(); else phone(new File(args[1])); }
         catch (Throwable e) { e.printStackTrace(System.out); System.out.flush(); Runtime.getRuntime().halt(1); }
+    }
+
+    /** El PC: a quien pida conectarse se le acepta (la primera vez; después se conecta sin preguntar). */
+    private static void pc() {
+        DesktopMain.main(new String[0]);
+        new javax.swing.Timer(300, e -> {
+            Net n = LinkService.net();
+            Net.Dev d = n == null ? null : n.asking();
+            if (d != null) n.answer(d.id, true);
+        }).start();
     }
 
     /** Manda lo abierto, unido de antes al proyecto pid del PC, y espera a que termine. */
@@ -23,7 +33,7 @@ public final class Enviar {
         PcSync.Phone[] p = new PcSync.Phone[1];
         Recuperar.ui(() -> {
             String u = Uri.fromFile(own).toString();
-            a.prefs().edit().putString("pcIp", "127.0.0.1").putString("docUri", u).putString("docName", own.getName())
+            a.prefs().edit().putString("docUri", u).putString("docName", own.getName())
                     .putString("pcLinks", new JSONObject().put(u, new JSONObject().put("pid", pid).put("h", "x")).toString()).apply();
             a.savedToFile(); // figura como guardado: no lo vuelve a escribir solo
             p[0] = new PcSync.Phone(a);
@@ -34,6 +44,8 @@ public final class Enviar {
     }
 
     private static void wait(PcSync.Phone p) throws Exception {
+        for (int i = 0; i < 100 && !p.done && p.net == null; i++) Thread.sleep(100);
+        Recuperar.ui(() -> { if (p.net != null && p.net.last() == null) p.net.chooseIp("127.0.0.1"); }); // la primera vez se elige el PC
         for (int i = 0; i < 300 && !p.done; i++) Thread.sleep(100);
         Recuperar.ui(() -> { });
     }
