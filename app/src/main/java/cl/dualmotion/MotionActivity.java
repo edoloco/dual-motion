@@ -148,6 +148,9 @@ public final class MotionActivity extends Activity
         keepClearOfCutout(root);
         // en el PC también: un teléfono se puede conectar como "Mesa del PC" (opcional)
         if (!isSolo() || desk) { LinkService.start(this, role); LinkService.attach(this); }
+        // principal o mesa del PC que nunca se ha conectado: con quién, apenas parte
+        if ((isView() || isMesa()) && prefs.getString("last:" + role, null) == null)
+            ui.postDelayed(() -> { if (visible && !connected && links == null) connectionDialog(); }, 900);
         ui.postDelayed(() -> Crash.showIfAny(this), 800);
         Sounds.onChange = () -> { if (tl != null) tl.invalidate(); };
         Sounds.warm(this, doc);
@@ -246,6 +249,7 @@ public final class MotionActivity extends Activity
         super.onStart();
         visible = true;
         if (role == null) return;
+        ui.post(this::onDevices); // si alguien pidió conectarse mientras no se veía
         if (isEdit()) { send("moVis", "on", true); LinkService.cancelStageNotice(this); }
         else if (isView() && connected) askStage();
     }
@@ -314,6 +318,7 @@ public final class MotionActivity extends Activity
     @Override protected void onDestroy() {
         super.onDestroy();
         stopPlay(false);
+        if (links != null) links.close();
         LinkService.detach(this);
     }
 
@@ -2060,7 +2065,7 @@ public final class MotionActivity extends Activity
                 pcSync.reset();
             }
         } else if (isMesa()) {
-            Ui.toast(this, on ? "Conectado con DUAL Motion en el PC" : "Buscando DUAL Motion en el PC…");
+            Ui.toast(this, on ? "Conectado con DUAL Motion en el PC" : "Sin conexión con el PC");
         }
         if (isEdit()) {
             if (on) {
@@ -2274,11 +2279,10 @@ public final class MotionActivity extends Activity
         }
         new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Traer un proyecto del teléfono")
-                .setMessage("Conecta el teléfono: abre DUAL Motion en él (mismo WiFi) y elige \"Mesa del PC\" "
-                        + "(o ☰ › Cambiar el papel › Mesa del PC). Después vuelve a esta opción: en el teléfono se abre su "
+                .setMessage("Conecta el teléfono: abre DUAL Motion en él (misma red), elige \"Mesa del PC\" "
+                        + "(o ☰ › Cambiar el papel › Mesa del PC) y toca este PC en la lista. Después vuelve a esta opción: en el teléfono se abre su "
                         + "lista de archivos para elegir el proyecto.\n\nTambién puedes mandarlo desde el teléfono: "
-                        + "☰ › Enviar al PC / sincronizar (lo que tiene abierto) o, como mesa, ☰ › Enviar un proyecto al PC.\n\n"
-                        + "IP de este PC: " + Net.localIp())
+                        + "☰ › Enviar al PC / sincronizar (lo que tiene abierto) o, como mesa, ☰ › Enviar un proyecto al PC.")
                 .setPositiveButton("OK", null).show();
     }
 
@@ -4108,37 +4112,23 @@ public final class MotionActivity extends Activity
 
     private String roleName() { return isView() ? "Principal" : isEdit() ? "Extendido" : "Un solo teléfono"; }
 
+    /** La lista de equipos de la conexión, si está abierta (Vincular). */
+    private Vincular links;
+
+    /** Conexión: con qué equipo, elegir otro, desconectar. */
     void connectionDialog() {
         if (isSolo() && !desk) { Ui.toast(this, "Modo un solo teléfono: no usa conexión"); return; }
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(8), dp(20), 0);
-        String txt = desk
-                ? "Este PC: IP en el WiFi " + Net.localIp() + "\nEstado: " + (connected ? "teléfono conectado (" + LinkService.peer() + ")"
-                : "esperando un teléfono") + "\n\nPara dibujar en un teléfono: abre DUAL Motion en el teléfono, elige \"Mesa del PC\" "
-                + "y conéctalo al mismo WiFi. Si no lo encuentra solo, escribe esta IP en el teléfono (☰ › Conexión con el PC)."
-                : "Este teléfono: " + roleName() + "\nIP en el WiFi: " + Net.localIp() + "\nEstado: "
-                + (connected ? "conectado con " + LinkService.peer() : "sin conexión");
-        box.addView(Ui.label(this, txt, 15, Ui.INK));
-        final EditText ip = new EditText(this);
-        if (isView() || isMesa()) {
-            TextView h = Ui.label(this, isMesa() ? "\nSi no encuentra el PC solo, escribe la IP que muestra DUAL Motion en el PC (menú Teléfono › Conexión):"
-                    : "\nSi no se encuentran solos, escribe la IP del extendido:", 13, Ui.INK2);
-            box.addView(h);
-            ip.setHint("192.168.0.10");
-            ip.setInputType(InputType.TYPE_CLASS_PHONE);
-            ip.setText(prefs.getString("ip", ""));
-            box.addView(ip);
-        }
-        AlertDialog.Builder b = new AlertDialog.Builder(this, Theme.dialog())
-                .setTitle("Conexión").setView(box).setNegativeButton("Cerrar", null);
-        if (isView() || isMesa()) b.setPositiveButton("Conectar", (d, w) -> {
-            String s = ip.getText().toString().trim();
-            prefs.edit().putString("ip", s).apply();
-            if (!s.isEmpty()) LinkService.connectTo(s);
-        });
-        b.show();
+        if (links != null) links.close();
+        links = Vincular.open(this, LinkService::net, "Conexión");
     }
+
+    @Override public void onDevices() {
+        if (links != null) links.refresh();
+        Vincular.question(this, LinkService.net());
+        if (noticeBar != null) noticeBar.refresh();
+    }
+
+    @Override public void onNote(String t) { Ui.toast(this, t); }
 
     private void pickColor(final boolean fill) {
         openMixer(fill ? st.fill : st.stroke, fill ? "Color del relleno" : "Color del trazo", c -> setColor(fill, c),

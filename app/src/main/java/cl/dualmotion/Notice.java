@@ -97,12 +97,7 @@ final class Notice {
 
     /** Nombre de este aparato para mostrarlo en el otro ("Redmi Note 9S"). */
     static String deviceName(Context c) {
-        String n = null;
-        try { n = android.provider.Settings.Global.getString(c.getContentResolver(), "device_name"); } catch (Exception ignored) { }
-        if (n != null && !n.trim().isEmpty()) return n.trim();
-        String maker = android.os.Build.MANUFACTURER, model = android.os.Build.MODEL;
-        if (maker == null || maker.isEmpty() || model.toLowerCase(java.util.Locale.ROOT).startsWith(maker.toLowerCase(java.util.Locale.ROOT))) return model;
-        return maker.substring(0, 1).toUpperCase(java.util.Locale.ROOT) + maker.substring(1) + " " + model;
+        return Net.myName(c);
     }
 
     /**

@@ -6,7 +6,7 @@ import org.json.JSONObject;
 
 /**
  * Escritorio: la conexión con un teléfono (opcional) sin servicio de Android. Misma forma que el LinkService del
- * teléfono: una Net (dueño = espera y se anuncia; si no, busca), y los mensajes van a la pantalla abierta.
+ * teléfono: una Net, y los mensajes van a la pantalla abierta.
  */
 final class LinkService implements Net.Listener {
     private static LinkService inst;
@@ -25,10 +25,9 @@ final class LinkService implements Net.Listener {
         if (s.net != null && role.equals(s.role)) return;
         if (s.net != null) s.net.stop();
         s.role = role;
-        Net.callTo = Gateways::list; // el PC llama (el firewall de Windows bloquea lo que entra)
+        Net.callTo = Gateways::list; // dónde más buscar (el firewall de Windows bloquea lo que entra)
         s.net = new Net(s.ctx, s);
-        if (MotionActivity.EDIT.equals(role) || MotionActivity.SOLO.equals(role)) s.net.startHost();
-        else s.net.startClient(c.getSharedPreferences("dm", Context.MODE_PRIVATE).getString("ip", null));
+        s.net.start(role);
     }
     static void stop(Context c) {
         LinkService s = inst;
@@ -54,7 +53,8 @@ final class LinkService implements Net.Listener {
     static boolean connected() { return connected; }
     static int queued() { LinkService s = inst; return s != null && s.net != null ? s.net.queued() : 0; }
     static String peer() { LinkService s = inst; return s != null && s.net != null ? s.net.peer() : null; }
-    static void connectTo(String ip) { LinkService s = inst; if (s != null && s.net != null) s.net.connectTo(ip); }
+    /** La conexión misma: equipos a la vista, elegir, contestar (Vincular). null si no está andando. */
+    static Net net() { LinkService s = inst; return s != null ? s.net : null; }
     static void cancelStageNotice(Context c) { }
 
     @Override public void onState(boolean on, String inf) {
@@ -63,6 +63,9 @@ final class LinkService implements Net.Listener {
         Net.Listener l = client;
         if (l != null) l.onState(on, inf);
     }
+
+    @Override public void onDevices() { Net.Listener l = client; if (l != null) l.onDevices(); }
+    @Override public void onNote(String t) { Net.Listener l = client; if (l != null) l.onNote(t); }
 
     @Override public void onMessage(JSONObject m) {
         switch (m.optString("t")) {
