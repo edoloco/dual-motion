@@ -606,9 +606,17 @@ public final class StageView extends View {
         MDoc.Pose ps = i == st.layer && !playing ? curPose() : MDoc.pose(L, f);
         if (ps == null) return;
         int outline = L.out ? L.color : 0;
-        if (i != st.layer || playing) { Render.pose(c, ps, 0, outline, 1.5f * hair); return; }
-        MDoc.Key k = ps.key;
+        if (i != st.layer || playing) { Render.layer(c, L, ps, 0, outline, 1.5f * hair); return; }
         int save = ps.alpha < 1 && outline == 0 ? c.saveLayerAlpha(null, Math.round(ps.alpha * 255)) : c.save();
+        if (Render.layerFxOn(L, 0, outline) && !ps.key.shapes.isEmpty()) Render.under(c, L.fx, null, q -> drawCurrent(q, ps, outline, hair));
+        drawCurrent(c, ps, outline, hair);
+        c.restoreToCount(save);
+    }
+
+    /** El dibujo de la capa actual (sin el alfa del clave), con lo que se está moviendo, borrando o transformando. */
+    private void drawCurrent(Canvas c, MDoc.Pose ps, int outline, float hair) {
+        MDoc.Key k = ps.key;
+        int save = c.save();
         c.concat(Render.matrix(ps, mtx));
         Render.at(ps.frame - ps.keyFrame);
         float lh = 1.5f * hair / poseScale(ps);
@@ -697,7 +705,7 @@ public final class StageView extends View {
         if (cur >= 0 && cur < T.size()) {
             MDoc.Layer L = T.get(cur);
             MDoc.Pose ps = L.vis && !L.audio ? MDoc.pose(L, f) : null;
-            if (ps != null) Render.pose(c, ps, 0, L.out ? L.color : 0, 1.5f * hair);
+            if (ps != null) Render.layer(c, L, ps, 0, L.out ? L.color : 0, 1.5f * hair);
         }
         // arriba: las capas de encima
         frontBmp.eraseColor(0);

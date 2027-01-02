@@ -123,6 +123,7 @@ final class DocIO {
         JSONObject o = new JSONObject();
         o.put("name", L.name); o.put("vis", L.vis); o.put("lock", L.lock); o.put("out", L.out);
         o.put("color", L.color); o.put("len", L.len);
+        L.fx.putFx(o);
         if (L.audio) {
             o.put("type", "audio");
             if (L.vol != 1) o.put("v", Math.round(L.vol * 100) / 100.0);
@@ -198,7 +199,7 @@ final class DocIO {
             MDoc.Layer h = MDoc.Layer.from(head);
             res = L[0];
             res.name = h.name; res.vis = h.vis; res.lock = h.lock; res.out = h.out; res.color = h.color;
-            res.audio = h.audio; res.vol = h.vol;
+            res.audio = h.audio; res.vol = h.vol; res.fx.copyFx(h.fx);
             res.clips.clear(); res.clips.addAll(h.clips);
             res.len = Math.max(res.len, h.len);
         }

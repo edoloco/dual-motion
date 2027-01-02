@@ -54,6 +54,7 @@ struct Layer {
     bool audio = false;
     Json clips;    // capa de audio: los trozos, tal cual (Switch todavía no reproduce sonido)
     float vol = 1;
+    Json gl, sh;   // resplandor y sombra de la capa, tal cual (Switch todavía no los dibuja)
 
     Json toJson() const;
     static Layer from(const Json& o);

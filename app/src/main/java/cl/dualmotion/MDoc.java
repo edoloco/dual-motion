@@ -21,79 +21,47 @@ import java.util.TreeMap;
  */
 public final class MDoc {
 
-    // ---------------------------------------------------------------- forma vectorial
-    public static final class Shape {
-        /** Por nodo: x, y, manilla de entrada (ix, iy), manilla de salida (ox, oy). */
-        public float[] n = new float[0];
-        public boolean closed, brush;
-        /** Colores ARGB; 0 = sin contorno / sin relleno. */
-        public int stroke = 0xFF000000, fill;
-        public float width = 2;
-        /**
-         * Instancia de un símbolo gráfico (sym = id del símbolo): se dibuja la línea de tiempo del símbolo en
-         * el punto n[0], n[1]. first = fotograma del símbolo con que empieza; loop: 0 repetir, 1 una vez,
-         * 2 un solo fotograma.
-         */
-        public String sym;
-        public int first, loop;
-        /** Relleno con huecos: índices de nodo donde empieza cada contorno extra (null = un solo contorno). */
-        public int[] sub;
-        /** Imagen (id de MDoc.Image): se dibuja en el rectángulo n[0],n[1] – n[2],n[3]. */
-        public String img;
-        public boolean isImg() { return img != null; }
-        /**
-         * Texto (como la herramienta Texto de Flash): txt (puede tener saltos de línea) desde la esquina de arriba a
-         * la izquierda n[0], n[1]; tamaño de letra tsize (unidades del documento), letra tfont (0 sin serifa,
-         * 1 con serifa, 2 máquina de escribir, 3 manuscrita), tstyle (1 negrita, 2 cursiva). El color es el de
-         * relleno; si tiene trazo, se le dibuja un borde.
-         */
-        public String txt;
-        public float tsize = 32;
-        public int tfont, tstyle;
-        public boolean isText() { return txt != null; }
-        /**
-         * Efectos (como Resplandor exterior y Sombra paralela de Photoshop / filtros de Flash 8). Color 0 = sin
-         * efecto (el alfa del color es la opacidad). Resplandor: tamaño (desenfoque) e intensidad (1 = normal,
-         * hasta 3). Sombra: tamaño, distancia y ángulo de la luz (120° = luz de arriba a la izquierda).
-         */
+    // ---------------------------------------------------------------- efectos
+    /**
+     * Efectos (como Resplandor exterior y Sombra paralela de Photoshop / filtros de Flash 8). Los tiene la capa (valen
+     * para todo lo que hay en ella) y los puede tener un objeto: el suyo manda sobre el de la capa. Color 0 = sin
+     * efecto (el alfa del color es la opacidad). Resplandor: tamaño (desenfoque) e intensidad (1 = normal,
+     * hasta 3). Sombra: tamaño, distancia y ángulo de la luz (120° = luz de arriba a la izquierda).
+     */
+    public static class Fx {
         public int glowC, shadC;
         public float glowS = 10, glowI = 1, shadS = 6, shadD = 8, shadA = 120;
         public boolean hasFx() { return glowC != 0 || shadC != 0; }
-        /** Objeto (símbolo o imagen): las herramientas de pintar no lo tocan desde afuera, como en Flash. */
-        public boolean isObj() { return sym != null || img != null || txt != null; }
-        /**
-         * Giro y escala propios de un objeto (símbolo, imagen o texto) alrededor de su punto n[0], n[1]:
-         * x' = a·x + c·y, y' = b·x + d·y, guardado {a, b, c, d}; null = tal cual. Lo pone Transformación libre cuando
-         * se transforma solo una parte del fotograma. Las formas dibujadas no lo usan: se les mueven los nodos.
-         */
-        public float[] m;
-        transient Path path;
-        transient RectF bounds;
 
-        public int count() { return n.length / 6; }
-        public void dirty() { path = null; bounds = null; }
-        /** Esta forma en JSON (al guardar, en el hilo de disco). No se guarda en la forma: con documentos
-         *  enormes eso duplicaba la memoria. */
-        String jsonStr() {
-            try { return toJson().toString(); } catch (JSONException e) { return "{}"; }
-        }
-        public boolean isInst() { return sym != null; }
+        void copyGlow(Fx o) { glowC = o.glowC; glowS = o.glowS; glowI = o.glowI; }
+        void copyShadow(Fx o) { shadC = o.shadC; shadS = o.shadS; shadD = o.shadD; shadA = o.shadA; }
+        void copyFx(Fx o) { copyGlow(o); copyShadow(o); }
 
-        public Shape copy() {
-            Shape s = new Shape();
-            s.n = n.clone(); s.closed = closed; s.brush = brush;
-            s.stroke = stroke; s.fill = fill; s.width = width;
-            s.sym = sym; s.first = first; s.loop = loop;
-            s.sub = sub == null ? null : sub.clone();
-            s.img = img;
-            s.m = m == null ? null : m.clone();
-            s.txt = txt; s.tsize = tsize; s.tfont = tfont; s.tstyle = tstyle;
-            s.glowC = glowC; s.glowS = glowS; s.glowI = glowI;
-            s.shadC = shadC; s.shadS = shadS; s.shadD = shadD; s.shadA = shadA;
-            return s;
+        /** Se ven iguales (las medidas de un efecto apagado no cuentan). */
+        boolean looksLike(Fx o) {
+            return glowC == o.glowC && shadC == o.shadC && (glowC == 0 || glowS == o.glowS && glowI == o.glowI)
+                    && (shadC == 0 || shadS == o.shadS && shadD == o.shadD && shadA == o.shadA);
         }
 
-        boolean sameFx(Shape o) {
+        void putFx(JSONObject o) throws JSONException {
+            if (glowC != 0) o.put("gl", new JSONArray().put(glowC).put(r2(glowS)).put(r2(glowI)));
+            if (shadC != 0) o.put("sh", new JSONArray().put(shadC).put(r2(shadS)).put(r2(shadD)).put(r2(shadA)));
+        }
+
+        void readFx(JSONObject o) {
+            JSONArray gl = o.optJSONArray("gl"), sh = o.optJSONArray("sh");
+            if (gl != null && gl.length() >= 3) {
+                glowC = gl.optInt(0); glowS = (float) gl.optDouble(1, 10); glowI = (float) gl.optDouble(2, 1);
+            }
+            if (sh != null && sh.length() >= 4) {
+                shadC = sh.optInt(0); shadS = (float) sh.optDouble(1, 6);
+                shadD = (float) sh.optDouble(2, 8); shadA = (float) sh.optDouble(3, 120);
+            }
+        }
+
+        static double r2(float v) { return Math.round(v * 100) / 100.0; }
+
+        boolean sameFx(Fx o) {
             return glowC == o.glowC && shadC == o.shadC && glowS == o.glowS && glowI == o.glowI
                     && shadS == o.shadS && shadD == o.shadD && shadA == o.shadA;
         }
@@ -124,6 +92,70 @@ public final class MDoc {
                 shadD = (float) Math.max(0, Math.min(200, h.optDouble("d", shadD)));
                 shadA = (float) (((h.optDouble("a", shadA) % 360) + 360) % 360);
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- forma vectorial
+    public static final class Shape extends Fx {
+        /** Por nodo: x, y, manilla de entrada (ix, iy), manilla de salida (ox, oy). */
+        public float[] n = new float[0];
+        public boolean closed, brush;
+        /** Colores ARGB; 0 = sin contorno / sin relleno. */
+        public int stroke = 0xFF000000, fill;
+        public float width = 2;
+        /**
+         * Instancia de un símbolo gráfico (sym = id del símbolo): se dibuja la línea de tiempo del símbolo en
+         * el punto n[0], n[1]. first = fotograma del símbolo con que empieza; loop: 0 repetir, 1 una vez,
+         * 2 un solo fotograma.
+         */
+        public String sym;
+        public int first, loop;
+        /** Relleno con huecos: índices de nodo donde empieza cada contorno extra (null = un solo contorno). */
+        public int[] sub;
+        /** Imagen (id de MDoc.Image): se dibuja en el rectángulo n[0],n[1] – n[2],n[3]. */
+        public String img;
+        public boolean isImg() { return img != null; }
+        /**
+         * Texto (como la herramienta Texto de Flash): txt (puede tener saltos de línea) desde la esquina de arriba a
+         * la izquierda n[0], n[1]; tamaño de letra tsize (unidades del documento), letra tfont (0 sin serifa,
+         * 1 con serifa, 2 máquina de escribir, 3 manuscrita), tstyle (1 negrita, 2 cursiva). El color es el de
+         * relleno; si tiene trazo, se le dibuja un borde.
+         */
+        public String txt;
+        public float tsize = 32;
+        public int tfont, tstyle;
+        public boolean isText() { return txt != null; }
+        /** Objeto (símbolo o imagen): las herramientas de pintar no lo tocan desde afuera, como en Flash. */
+        public boolean isObj() { return sym != null || img != null || txt != null; }
+        /**
+         * Giro y escala propios de un objeto (símbolo, imagen o texto) alrededor de su punto n[0], n[1]:
+         * x' = a·x + c·y, y' = b·x + d·y, guardado {a, b, c, d}; null = tal cual. Lo pone Transformación libre cuando
+         * se transforma solo una parte del fotograma. Las formas dibujadas no lo usan: se les mueven los nodos.
+         */
+        public float[] m;
+        transient Path path;
+        transient RectF bounds;
+
+        public int count() { return n.length / 6; }
+        public void dirty() { path = null; bounds = null; }
+        /** Esta forma en JSON (al guardar, en el hilo de disco). No se guarda en la forma: con documentos
+         *  enormes eso duplicaba la memoria. */
+        String jsonStr() {
+            try { return toJson().toString(); } catch (JSONException e) { return "{}"; }
+        }
+        public boolean isInst() { return sym != null; }
+
+        public Shape copy() {
+            Shape s = new Shape();
+            s.n = n.clone(); s.closed = closed; s.brush = brush;
+            s.stroke = stroke; s.fill = fill; s.width = width;
+            s.sym = sym; s.first = first; s.loop = loop;
+            s.sub = sub == null ? null : sub.clone();
+            s.img = img;
+            s.m = m == null ? null : m.clone();
+            s.txt = txt; s.tsize = tsize; s.tfont = tfont; s.tstyle = tstyle;
+            s.copyFx(this);
+            return s;
         }
 
         public void translate(float dx, float dy) {
@@ -177,12 +209,9 @@ public final class MDoc {
             if (img != null) o.put("im", img);
             if (m != null) { JSONArray q = new JSONArray(); for (float v : m) q.put(Math.round(v * 100000) / 100000.0); o.put("m", q); }
             if (txt != null) { o.put("tx", txt); o.put("tz", r2(tsize)); if (tfont != 0) o.put("tf", tfont); if (tstyle != 0) o.put("tb", tstyle); }
-            if (glowC != 0) o.put("gl", new JSONArray().put(glowC).put(r2(glowS)).put(r2(glowI)));
-            if (shadC != 0) o.put("sh", new JSONArray().put(shadC).put(r2(shadS)).put(r2(shadD)).put(r2(shadA)));
+            putFx(o);
             return o;
         }
-
-        private static double r2(float v) { return Math.round(v * 100) / 100.0; }
 
         public static Shape from(JSONObject o) {
             Shape s = new Shape();
@@ -208,14 +237,7 @@ public final class MDoc {
                 s.tfont = clamp(o.optInt("tf"), 0, 3);
                 s.tstyle = clamp(o.optInt("tb"), 0, 3);
             }
-            JSONArray gl = o.optJSONArray("gl"), sh = o.optJSONArray("sh");
-            if (gl != null && gl.length() >= 3) {
-                s.glowC = gl.optInt(0); s.glowS = (float) gl.optDouble(1, 10); s.glowI = (float) gl.optDouble(2, 1);
-            }
-            if (sh != null && sh.length() >= 4) {
-                s.shadC = sh.optInt(0); s.shadS = (float) sh.optDouble(1, 6);
-                s.shadD = (float) sh.optDouble(2, 8); s.shadA = (float) sh.optDouble(3, 120);
-            }
+            s.readFx(o);
             JSONArray b = o.optJSONArray("sub");
             if (b != null && b.length() > 0) {
                 int cnt = s.count(), k = 0;
@@ -593,6 +615,8 @@ public final class MDoc {
         public final ArrayList<Clip> clips = new ArrayList<>();
         /** Volumen de toda la capa de sonido (0 a 2; se multiplica por el de cada trozo). */
         public float vol = 1;
+        /** Resplandor y sombra de la capa: los lleva todo lo que se dibuje en ella (ver Render.under). */
+        public final Fx fx = new Fx();
         /** Fotogramas intermedios de interpolación ya calculados (ver between). */
         transient final java.util.HashMap<Integer, Key> cache = new java.util.HashMap<>();
         transient int cacheVer = -1;
@@ -601,6 +625,7 @@ public final class MDoc {
             JSONObject o = new JSONObject();
             o.put("name", name); o.put("vis", vis); o.put("lock", lock); o.put("out", out);
             o.put("color", color); o.put("len", len);
+            fx.putFx(o);
             if (audio) {
                 o.put("type", "audio");
                 if (vol != 1) o.put("v", Math.round(vol * 100) / 100.0);
@@ -626,7 +651,7 @@ public final class MDoc {
         Layer dup() {
             Layer c = new Layer();
             c.name = name; c.vis = vis; c.lock = lock; c.out = out; c.color = color; c.len = len;
-            c.audio = audio; c.vol = vol;
+            c.audio = audio; c.vol = vol; c.fx.copyFx(fx);
             for (Clip k : clips) c.clips.add(k.copy());
             for (Map.Entry<Integer, Key> e : keys.entrySet()) c.keys.put(e.getKey(), e.getValue().dup());
             return c;
@@ -640,6 +665,7 @@ public final class MDoc {
             L.len = Math.max(1, o.optInt("len", 1));
             L.audio = "audio".equals(o.optString("type"));
             L.vol = (float) Math.max(0, Math.min(2, o.optDouble("v", 1)));
+            L.fx.readFx(o);
             JSONArray cs = o.optJSONArray("clips");
             if (L.audio && cs != null) for (int i = 0; i < cs.length(); i++) {
                 JSONObject co = cs.optJSONObject(i);
@@ -1162,6 +1188,7 @@ public final class MDoc {
                 if (m.has("vis")) L.vis = m.optBoolean("vis");
                 if (m.has("lock")) L.lock = m.optBoolean("lock");
                 if (m.has("out")) L.out = m.optBoolean("out");
+                if (m.optJSONObject("fx") != null && !L.audio) L.fx.setFx(m.optJSONObject("fx"));
                 if (m.has("vol")) L.vol = (float) Math.max(0, Math.min(2, m.optDouble("vol", 1)));
                 return true;
             }
@@ -1482,6 +1509,9 @@ public final class MDoc {
             for (Shape s0 : p.key.shapes) {
                 Shape s = s0.copy();
                 s.transform(full);
+                // los efectos de la capa de adentro pasan a cada objeto, salvo que tenga el suyo
+                if (s.glowC == 0) s.copyGlow(SL.fx);
+                if (s.shadC == 0) s.copyShadow(SL.fx);
                 if (s.isInst()) { // queda como símbolo, con su paso y su lugar
                     if (s.loop != 2) s.first += sf - p.keyFrame;
                 } else if (p.alpha < 1) { s.stroke = mulAlpha(s.stroke, p.alpha); s.fill = mulAlpha(s.fill, p.alpha); }
