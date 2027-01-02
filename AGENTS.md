@@ -475,7 +475,7 @@ el código no usa `R`).
 
 ### Teléfono como mesa del PC (opcional)
 - Papel nuevo `MESA = "mesa"` en el teléfono ("Mesa del PC" al elegir papel). El PC (desk + SOLO) es dueño del
-  documento y es host de `Net` (puerto 47830, baliza 47831); el teléfono es cliente, como el principal.
+  documento; se eligen y se aceptan como cualquier pareja (ver "Vinculación").
 - PC → teléfono: `moFull` al conectar y al cambiar de escena (`deskSync()`), `mo` tras cada `submit`, `moState` en
   `stateChanged`, imágenes y sonidos a pedido (`moImgReq`/`moSndReq`).
 - Teléfono → PC: todo `submit()` de la mesa se manda como `moReq` (no se aplica local; vuelve como `mo`), y
@@ -530,7 +530,7 @@ el código no usa `R`).
 
 ## Enviar al PC / sincronizar (PcSync.java, compartido)
 - Teléfono: ☰ › "Enviar al PC / sincronizar…" (no en el extendido ni en la mesa del PC). Abre SU PROPIA conexión
-  `Net` de cliente (aparte de LinkService; la IP del PC queda en prefs "pcIp") y la cierra al terminar.
+  `Net` de cliente (aparte de LinkService, papel `envio`; va al último PC usado o pregunta a cuál con `Vincular`) y la cierra al terminar.
 - Sin unir: elegir "Como copia aparte" (con nombre) o "Mantenerlo en los dos y sincronizarlos". Si el proyecto no
   tenía archivo y se sincroniza, se guarda en `LinkService.projectsDir` (teléfono: archivos de la app › Proyectos).
 - Cada lado guarda, por proyecto unido, la huella del CONTENIDO de su archivo en la última sincronización
