@@ -38,6 +38,8 @@ public final class DesktopMain {
         System.setProperty("sun.java2d.uiScale", "1");
         System.setProperty("sun.java2d.uiScale.enabled", "false");
         System.setProperty("awt.useSystemAAFontSettings", "on");
+        if (args.length > 2 && args[0].equals(Installer.ARG)) { Installer.main(args); return; } // instalando una actualización
+        if (Installer.deferOpen(args)) System.exit(0);
         String appData = System.getenv("APPDATA");
         File data = appData != null ? new File(appData, "DUAL Motion") : new File(System.getProperty("user.home"), ".dualmotion");
         //noinspection ResultOfMethodCallIgnored
@@ -77,6 +79,7 @@ public final class DesktopMain {
             a.awaitDisk(30000);
             Files.awaitWrites(30000);
             android.content.JsonPrefs.flushAll();
+            Updater.onExit(a.reopen);
             System.exit(0);
         }, "dm-cerrar").start();
         Dimension s = Toolkit.getDefaultToolkit().getScreenSize();
@@ -90,6 +93,7 @@ public final class DesktopMain {
         // tableta digitalizadora (presión y goma) por WinTab; por reflexión: si Java no trae lo necesario, se sigue sin ella
         try { Class.forName("cl.dualmotion.Tablet").getDeclaredMethod("start", java.awt.Frame.class).invoke(null, a.frame()); }
         catch (Throwable ignored) { }
+        Updater.afterStart(a);
         // abrir un .dmo con doble clic (o arrastrándolo al programa)
         if (args.length > 0 && new File(args[0]).isFile())
             SwingUtilities.invokeLater(() -> openFile(a, new File(args[0])));
