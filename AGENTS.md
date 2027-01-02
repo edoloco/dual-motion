@@ -124,7 +124,7 @@ ahí un clave con la pose interpolada.
 
 ## Herramientas (etapa 1)
 
-Selección (mover, marco), Subselección (nodos y manillas), Transformación libre (todo el clave: dentro = mover,
+Selección (mover, marco), Subselección (nodos y manillas), Transformación libre (lo elegido; con todo elegido, el clave: dentro = mover,
 manillas = escalar, por fuera de las esquinas = girar; escala y giro alrededor del centro), Pluma (tocar = recto, arrastrar = curva, primer punto
 = cerrar, último punto o "✓ Terminar" = terminar), Línea, Rectángulo, Óvalo, Lápiz, Pincel (usa el color de
 relleno), Cubo de pintura (como el balde de DUAL-Draw, pero vectorial; `Fill`): pinta lo que se ve en colores, toma la
@@ -447,8 +447,9 @@ el código no usa `R`).
 - Propios del PC (misma API que los de Android): `LinkService`, `Updater` e `Installer` (se actualiza solo, ver abajo),
   `Export` (ffmpeg: frames BGRA por tubería → libx264 + AAC), `DesktopMain`, `Icon`.
 - `MotionActivity.desk = true` en el PC: papel SOLO, paneles más angostos, atajos de teclado (`shortcut()`:
-  Ctrl+Z/Y/S/O/C/V, F5/F6/F7, Supr, letras de herramientas). Mouse: izquierdo = dedo, rueda = zoom,
-  botón medio / Alt / arrastre derecho = mover con dos dedos, clic derecho = mantener presionado.
+  Ctrl+Z/Y/S/O/X/C/V, F5/F6/F7, Supr, letras de herramientas). Mouse: izquierdo = dedo, rueda = zoom,
+  botón medio / Alt / arrastre derecho = mover con dos dedos, clic derecho = mantener presionado (en la mesa, menú
+  Cortar / Copiar / Pegar: `performContextClick`).
 - Audio con `ffmpeg.exe` (va dentro del zip): decodificar (MediaExtractor/MediaCodec), grabar voz (WAV → m4a) y MP4.
 - Datos en `%APPDATA%\DUAL Motion`; videos en Videos › DUAL Motion; PNG en Imágenes › DUAL Motion.
 - CI: job `windows` (windows-latest, JDK 21) → `desktop/empaquetar.sh` (jpackage app-image) + ffmpeg → `DualMotion-Windows.zip` en el mismo release.
@@ -473,16 +474,27 @@ el código no usa `R`).
 ## Grosores predeterminados
 - Debajo de la barra de Grosor hay 4 botones (por defecto 2, 4, 8, 15; prefs `widthPresets`). Tocar = usar;
   mantener presionado (clic derecho en el PC) = cambiar su valor (`editWidthPreset`). El que coincide se ve verde.
-- El ☰ del panel de propiedades solo aparece con dos teléfonos (en un solo teléfono y en el PC está el ☰ de la mesa).
-- En el PC el menú ☰ no muestra "Cambiar el papel de este teléfono", "Permisos para la mesa" ni "Traer la mesa al frente".
+- El ☰ del panel de propiedades solo aparece con dos teléfonos (en un solo teléfono está el ☰ de la mesa). El PC no tiene
+  ☰: tiene la barra de menús (`Menus`, ver "PC: barra de menús").
 - Shim de escritorio: `AlertDialog` cierra primero y después llama al listener (si la opción abría otro diálogo,
   ese quedaba como hijo del que se cerraba y desaparecía: "Renombrar" no hacía nada). Enter en un `EditText` de una
   línea dispara el botón de aceptar.
 
-## Pincel liso (sin dientes de sierra)
-- El pincel y el borrador pasan por una máscara de píxeles y vuelven a vector (`Brush.vectorize`). El borde
-  trazado es una escalera: `Brush.smoothLoop` lo suaviza (puntos medios + 2 pasadas 1-2-1), `Fill.simplify(…, 0.6)`
-  y cada punto queda con manillas Catmull-Rom (acortadas en las puntas). La máscara del pincel va a ≥ 2 px por unidad.
+## Mano alzada lisa (`Trazo`, compartido; solo geometría)
+- `Trazo.prepare/steady`: puntos parejos por una curva que pasa por todos (un trazo rápido trae pocos), promedio
+  gaussiano que no encoge y esquinas respetadas (`corners`: el giro está en un punto). Alcance `StageView.steadyR`:
+  9 dp el pincel, 5 dp el lápiz. `Trazo.fit` lo pasa a pocas curvas Bézier (Schneider).
+- El pincel y el borrador pasan por una máscara de píxeles y vuelven a vector (`Brush.vectorize`): el borde es una
+  escalera y `Trazo.outline` lo deja liso, sin tocar las esquinas de verdad. La máscara del pincel va a ≥ 2 px por unidad.
+- Lápiz, dos opciones en el panel (`State.penJoin`, `penStyle`; apagadas de fábrica), `StageView.finishPencil`:
+  - **Unir puntos cercanos**: si el comienzo y el final quedan a `joinR()` (14 dp + grosor) se cierra la línea, sin
+    relleno; si una punta queda cerca de la punta libre de otra línea del mismo color y grosor, pasan a ser una
+    (orden `replace`, un solo ↶); con otro color o grosor solo se tocan. Un círculo azul muestra dónde se va a unir.
+  - **Estilizar figuras** (`Trazo.stylize`): círculo, óvalo, rectángulo, cuadrado, triángulo y tramos rectos; queda
+    un 15 % de lo dibujado (`KEEP`). Lo que no reconoce queda como se dibujó.
+- Mayús al dibujar (`StageView.even`): Óvalo y Rectángulo del mismo ancho que alto (según lo que se ve, aunque el
+  clave esté estirado) y Línea cada 45°.
+- Prueba: paso `dibujo` de `desktop/test/run.sh` (deja fotos en `desktop/build/test`).
 
 ## Espacio = mano; tocar el punto del clave selecciona su contenido
 - Mantener presionado el espacio activa la Mano; al soltarlo vuelve la herramienta anterior (`spaceTool`).
@@ -605,7 +617,7 @@ el código no usa `R`).
   primero. Para pruebas con dos en un PC: distinta `APPDATA` o `-Ddm.multi=true`.
 - Transformación libre + Mayús al escalar (esquina o lado): mismo factor a lo ancho y a lo alto (`StageView.scaleEven`).
   Mayús llega en cada toque (`getMetaState`) y por teclado (`shiftKey`): apretarla o soltarla a mitad del gesto se nota.
-- Transformación libre + Supr borra todo lo del cuadro (`StageView.deleteSelection`).
+- Transformación libre + Supr borra lo elegido (`StageView.deleteSelection`).
 - Prueba: `desktop/build.sh` y `desktop/test/run.sh` (en Linux con `xvfb-run`); corre también en Windows en cada pull
   request (`.github/workflows/prueba-pc.yml`).
 - Cuadros de selección (`StageView.drawSelection`): el punteado y el que se arrastra van en coordenadas de la escena
@@ -622,3 +634,29 @@ el código no usa `R`).
   manda la versión anterior: no cambiarlos**, ni el nombre del .exe, ni la carpeta dentro del zip.
 - Solo toca lo que trae el zip; lo que la persona guardó en la carpeta queda. Sin permiso de escritura ofrece el zip a mano.
 - Prueba completa: `desktop/test/actualizar.sh` (solo Windows, en cada pull request). `-Ddm.updates=URL` cambia el servidor.
+
+## PC: barra de menús, avance de la descarga y panel ordenado (ene. 2027)
+- `desktop/src/cl/dualmotion/Menus.java`: Archivo, Edición, Insertar, Ver, Reproducir, Teléfono y Ayuda, bajo la barra de
+  notificaciones (`MotionActivity.deskMenu`, lo pone `DesktopMain`). Reemplaza al ☰, que en el PC no existe. Una opción
+  nueva del PC va ahí; si también es de los teléfonos, además en `MotionActivity.menu()`. En los textos que dicen dónde está
+  algo, usar `MotionActivity.where(menú, opción)`. Con un menú abierto, el teclado es del menú (`Activity`).
+- `Notice.progress(texto, 0..1, alTocar)`: avance de la versión nueva, pintado en la barra del naranja al verde
+  (`Bar.loadColor`); en 1 queda verde hasta que se instala y tocarla ofrece reiniciar.
+- La versión va al pie de las herramientas (`buildTools`, solo PC).
+- Panel de propiedades: `divider(col)` separa las secciones. Efectos: cada uno con + / − (`fxSection`, prefs `fxGlowOpen` y
+  `fxShadOpen`) y deslizadores (`FxRow`), que aplican al soltar (un solo ↶) y prenden el efecto si estaba apagado. Sobre
+  ellos la rueda del mouse desplaza el panel, no cambia el valor.
+- Prueba: paso `interfaz` de `desktop/test/run.sh` (deja fotos en `desktop/build/test`).
+
+## Cortar, copiar, pegar y transformar solo lo elegido (ene. 2027)
+- `MotionActivity.editCut / editCopy / editPaste`: lo mismo para el teclado, el botón derecho (`contextMenu`) y los menús.
+  La selección vive en la mesa: van por `cmd("cutSel" / "copySel" / "pasteSel")`.
+- Un solo portapapeles (`clip`): formas `{shapes}` en coordenadas de la **escena** (caen en su mismo lugar aunque el clave de
+  destino tenga otra pose) o fotogramas `{n, keys}`. Sin nada elegido, o si el fotograma se eligió por su punto
+  (`StageView.selFrame`), se copia el fotograma con su interpolación, como siempre. Pegar: orden `addAll {l,f,ss}`, un solo ↶.
+- Transformación libre (`StageView.freeBox`): con una **parte** del clave elegida cambia esas formas (orden `set`); con
+  **todo** elegido (el punto del fotograma) cambia el clave (`xf`), que es lo que se interpola. Sin nada elegido no hay cuadro.
+- `Shape.m` {a,b,c,d}: giro y escala propios de un objeto (símbolo, imagen, texto) alrededor de n[0], n[1]; en el JSON, "m".
+  Las formas dibujadas no lo usan (se mueven sus nodos). Todo pasa por `Shape.transform` y `Render.objMatrix`;
+  `Render.bounds` ya lo cuenta, `rawBounds` no. Una versión anterior de la app lo ignora: dibuja el objeto sin girar.
+- `validateSel`: si al editar en medio de una interpolación se crea ahí el clave, lo elegido sigue elegido.

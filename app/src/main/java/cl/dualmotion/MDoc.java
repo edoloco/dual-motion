@@ -61,6 +61,12 @@ public final class MDoc {
         public boolean hasFx() { return glowC != 0 || shadC != 0; }
         /** Objeto (símbolo o imagen): las herramientas de pintar no lo tocan desde afuera, como en Flash. */
         public boolean isObj() { return sym != null || img != null || txt != null; }
+        /**
+         * Giro y escala propios de un objeto (símbolo, imagen o texto) alrededor de su punto n[0], n[1]:
+         * x' = a·x + c·y, y' = b·x + d·y, guardado {a, b, c, d}; null = tal cual. Lo pone Transformación libre cuando
+         * se transforma solo una parte del fotograma. Las formas dibujadas no lo usan: se les mueven los nodos.
+         */
+        public float[] m;
         transient Path path;
         transient RectF bounds;
 
@@ -80,6 +86,7 @@ public final class MDoc {
             s.sym = sym; s.first = first; s.loop = loop;
             s.sub = sub == null ? null : sub.clone();
             s.img = img;
+            s.m = m == null ? null : m.clone();
             s.txt = txt; s.tsize = tsize; s.tfont = tfont; s.tstyle = tstyle;
             s.glowC = glowC; s.glowS = glowS; s.glowI = glowI;
             s.shadC = shadC; s.shadS = shadS; s.shadD = shadD; s.shadA = shadA;
@@ -124,6 +131,37 @@ public final class MDoc {
             dirty();
         }
 
+        /** Aplica t (mover, escalar, girar): a los nodos de un dibujo o al giro y escala propios de un objeto. */
+        public void transform(android.graphics.Matrix t) {
+            if (n.length < 2) return;
+            float[] v = new float[9];
+            t.getValues(v);
+            float a = v[android.graphics.Matrix.MSCALE_X], c = v[android.graphics.Matrix.MSKEW_X];
+            float b = v[android.graphics.Matrix.MSKEW_Y], d = v[android.graphics.Matrix.MSCALE_Y];
+            if (!isObj()) {
+                t.mapPoints(n);
+                width *= (float) (Math.hypot(a, b) + Math.hypot(c, d)) / 2;
+                dirty();
+                return;
+            }
+            float[] q = {n[0], n[1]};
+            t.mapPoints(q);
+            translate(q[0] - n[0], q[1] - n[1]);
+            float[] o = m == null ? new float[]{1, 0, 0, 1} : m;
+            m = new float[]{a * o[0] + c * o[1], b * o[0] + d * o[1], a * o[2] + c * o[3], b * o[2] + d * o[3]};
+            // lo que se puede decir sin matriz queda como siempre: el tamaño de la letra, el rectángulo de la imagen
+            boolean straight = Math.abs(m[1]) < 1e-4f && Math.abs(m[2]) < 1e-4f && m[0] > 0 && m[3] > 0;
+            if (straight && img != null && n.length >= 4) {
+                n[2] = n[0] + (n[2] - n[0]) * m[0];
+                n[3] = n[1] + (n[3] - n[1]) * m[3];
+                m = null;
+            } else if (straight && txt != null && Math.abs(m[0] - m[3]) < 1e-3f * m[0] && tsize * m[0] >= 2 && tsize * m[0] <= 2000) {
+                tsize *= m[0]; width *= m[0];
+                m = null;
+            } else if (straight && Math.abs(m[0] - 1) < 1e-4f && Math.abs(m[3] - 1) < 1e-4f) m = null;
+            dirty();
+        }
+
         public JSONObject toJson() throws JSONException {
             JSONObject o = new JSONObject();
             JSONArray a = new JSONArray();
@@ -137,6 +175,7 @@ public final class MDoc {
             if (sym != null) { o.put("y", sym); if (first != 0) o.put("ff", first); if (loop != 0) o.put("lp", loop); }
             if (sub != null && sub.length > 0) { JSONArray b = new JSONArray(); for (int v : sub) b.put(v); o.put("sub", b); }
             if (img != null) o.put("im", img);
+            if (m != null) { JSONArray q = new JSONArray(); for (float v : m) q.put(Math.round(v * 100000) / 100000.0); o.put("m", q); }
             if (txt != null) { o.put("tx", txt); o.put("tz", r2(tsize)); if (tfont != 0) o.put("tf", tfont); if (tstyle != 0) o.put("tb", tstyle); }
             if (glowC != 0) o.put("gl", new JSONArray().put(glowC).put(r2(glowS)).put(r2(glowI)));
             if (shadC != 0) o.put("sh", new JSONArray().put(shadC).put(r2(shadS)).put(r2(shadD)).put(r2(shadA)));
@@ -158,6 +197,11 @@ public final class MDoc {
             s.width = (float) o.optDouble("w", 2);
             if (o.has("y")) { s.sym = o.optString("y"); s.first = Math.max(0, o.optInt("ff")); s.loop = clamp(o.optInt("lp"), 0, 2); }
             if (o.has("im")) s.img = o.optString("im");
+            JSONArray q = o.optJSONArray("m");
+            if (q != null && q.length() == 4) {
+                s.m = new float[4];
+                for (int i = 0; i < 4; i++) s.m[i] = (float) q.optDouble(i, i == 0 || i == 3 ? 1 : 0);
+            }
             if (o.has("tx")) {
                 s.txt = o.optString("tx");
                 s.tsize = (float) Math.max(2, Math.min(2000, o.optDouble("tz", 32)));
@@ -411,13 +455,14 @@ public final class MDoc {
         if (a.isInst() && !a.sym.equals(b.sym)) return a;
         if (a.n.length != b.n.length || a.closed != b.closed || !java.util.Arrays.equals(a.sub, b.sub)) return a;
         boolean same = a.width == b.width && a.stroke == b.stroke && a.fill == b.fill && java.util.Arrays.equals(a.n, b.n)
-                && a.sameFx(b) && a.tsize == b.tsize;
+                && a.sameFx(b) && a.tsize == b.tsize && java.util.Arrays.equals(a.m, b.m);
         if (same) return a;
         Shape s = a.copy();
         if (a.isInst()) {
             float x = lerp(a.n[0], b.n[0], e), y = lerp(a.n[1], b.n[1], e);
             s.n = new float[]{x, y, x, y, x, y};
         } else for (int i = 0; i < s.n.length; i++) s.n[i] = lerp(a.n[i], b.n[i], e);
+        s.m = lerpTurn(a.m, b.m, e);
         s.width = lerp(a.width, b.width, e);
         s.tsize = lerp(a.tsize, b.tsize, e);
         s.stroke = lerpColor(a.stroke, b.stroke, e);
@@ -431,6 +476,24 @@ public final class MDoc {
         s.shadA = a.shadA + da * e;
         s.dirty();
         return s;
+    }
+
+    /** Giro y escala propios de un objeto a medio camino: el giro va por el camino corto (no se aplasta al girar). */
+    private static float[] lerpTurn(float[] a, float[] b, float e) {
+        if (java.util.Arrays.equals(a, b)) return a == null ? null : a.clone();
+        double[] p = turn(a), q = turn(b);
+        double dr = q[0] - p[0];
+        dr -= 2 * Math.PI * Math.round(dr / (2 * Math.PI));
+        double r = p[0] + dr * e, sx = p[1] + (q[1] - p[1]) * e, k = p[2] + (q[2] - p[2]) * e, sy = p[3] + (q[3] - p[3]) * e;
+        double c = Math.cos(r), s = Math.sin(r);
+        return new float[]{(float) (c * sx), (float) (s * sx), (float) (c * k - s * sy), (float) (s * k + c * sy)};
+    }
+
+    /** {a, b, c, d} → {giro, escala x, inclinación, escala y}. */
+    private static double[] turn(float[] m) {
+        if (m == null) return new double[]{0, 1, 0, 1};
+        double sx = Math.max(1e-6, Math.hypot(m[0], m[1]));
+        return new double[]{Math.atan2(m[1], m[0]), sx, (m[0] * m[2] + m[1] * m[3]) / sx, (m[0] * m[3] - m[1] * m[2]) / sx};
     }
 
     private static int lerpColor(int a, int b, float e) {
@@ -1214,6 +1277,18 @@ public final class MDoc {
                 if (at >= 0 && at <= ek.shapes.size()) ek.shapes.add(at, s); else ek.shapes.add(s);
                 return true;
             }
+            case "addAll": { // pegar: varias formas de una vez, en un solo paso de deshacer
+                JSONArray ss = m.optJSONArray("ss");
+                ArrayList<Shape> add = new ArrayList<>();
+                if (ss != null) for (int i = 0; i < ss.length(); i++) {
+                    Shape s = ss.optJSONObject(i) == null ? null : Shape.from(ss.optJSONObject(i));
+                    if (s != null && s.count() > 0) add.add(s);
+                }
+                if (add.isEmpty()) return false;
+                push(pl);
+                editAt(L, f).shapes.addAll(add);
+                return true;
+            }
             case "fillArea": { // cubo: quita los rellenos que la zona reemplaza y pone el relleno nuevo, en un paso
                 Key k = shown(L, f);
                 Shape ns = Shape.from(m.getJSONObject("s"));
@@ -1314,7 +1389,9 @@ public final class MDoc {
                     Shape sh = k.shapes.get(idx);
                     int cnt = sh.isInst() ? 1 : sh.count() * 3;
                     for (int j = 0; j < cnt; j++) {
-                        float x = sh.n[j * 2], y = sh.n[j * 2 + 1];
+                        float[] q = {sh.n[j * 2], sh.n[j * 2 + 1]};
+                        if (sh.m != null) Render.objMatrix(sh).mapPoints(q);
+                        float x = q[0], y = q[1];
                         x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
                     }
                 }
@@ -1360,7 +1437,7 @@ public final class MDoc {
     /**
      * El dibujo que muestra una instancia (en el fotograma que le toca), pasado a formas sueltas en las coordenadas
      * del clave donde está: se aplica la pose de cada capa del símbolo y su alfa. Los símbolos dentro quedan como
-     * instancias (solo cambia su posición).
+     * instancias (con su posición, giro y escala).
      */
     private void flatten(Shape inst, int elapsed, List<Shape> out, int depth) {
         Symbol Y = symbol(inst.sym);
@@ -1371,33 +1448,18 @@ public final class MDoc {
             if (SL.audio || !SL.vis) continue;
             Pose p = pose(SL, sf);
             if (p == null) continue;
-            double a = Math.toRadians(p.rot), cos = Math.cos(a), sin = Math.sin(a);
-            float scale = (Math.abs(p.sx) + Math.abs(p.sy)) / 2;
+            android.graphics.Matrix full = Render.matrix(p, null);
+            full.postTranslate(inst.n[0], inst.n[1]);
+            if (inst.m != null) full.postConcat(Render.objMatrix(inst));
             for (Shape s0 : p.key.shapes) {
                 Shape s = s0.copy();
+                s.transform(full);
                 if (s.isInst()) { // queda como símbolo, con su paso y su lugar
-                    float[] q = xform(s.n[0], s.n[1], p, cos, sin);
-                    s.n = new float[]{q[0], q[1], q[0], q[1], q[0], q[1]};
                     if (s.loop != 2) s.first += sf - p.keyFrame;
-                } else {
-                    for (int j = 0; j + 1 < s.n.length; j += 2) {
-                        float[] q = xform(s.n[j], s.n[j + 1], p, cos, sin);
-                        s.n[j] = q[0]; s.n[j + 1] = q[1];
-                    }
-                    s.width *= scale;
-                    if (s.isText()) s.tsize *= scale;
-                    if (p.alpha < 1) { s.stroke = mulAlpha(s.stroke, p.alpha); s.fill = mulAlpha(s.fill, p.alpha); }
-                }
-                s.translate(inst.n[0], inst.n[1]);
+                } else if (p.alpha < 1) { s.stroke = mulAlpha(s.stroke, p.alpha); s.fill = mulAlpha(s.fill, p.alpha); }
                 out.add(s);
             }
         }
-    }
-
-    /** Punto del símbolo → coordenadas con la pose (escala y giro alrededor de px, py; luego traslado). */
-    private static float[] xform(float x, float y, Pose p, double cos, double sin) {
-        double u = (x - p.px) * p.sx, v = (y - p.py) * p.sy;
-        return new float[]{(float) (u * cos - v * sin + p.px + p.tx), (float) (u * sin + v * cos + p.py + p.ty)};
     }
 
     private static int mulAlpha(int c, float a) {

@@ -114,7 +114,7 @@ final class Updater {
         }, "dm-buscar-version").start();
     }
 
-    /** ☰ › Buscar actualización. */
+    /** Ayuda › Buscar actualización. */
     static void check(MotionActivity a) {
         if (ready != null) { offerRestart(a); return; }
         if (busy != null) {
@@ -162,7 +162,7 @@ final class Updater {
     /** No se pudo solo: por qué, y la descarga a mano como antes. */
     private static void manual(MotionActivity a, Release r, String why) {
         new AlertDialog.Builder(a, Theme.dialog()).setTitle("No se pudo actualizar solo")
-                .setMessage(why + "\n\nPuedes intentarlo otra vez en ☰ › Buscar actualización, o descargar el .zip y descomprimirlo encima de la carpeta del programa.")
+                .setMessage(why + "\n\nPuedes intentarlo otra vez en Ayuda › Buscar actualización, o descargar el .zip y descomprimirlo encima de la carpeta del programa.")
                 .setNegativeButton("Cerrar", null)
                 .setPositiveButton("Descargar el .zip", (d, w) -> {
                     try { java.awt.Desktop.getDesktop().browse(new java.net.URI(r.url)); }
@@ -180,24 +180,35 @@ final class Updater {
     private static void start(MotionActivity a, Release r) {
         if (busy != null || ready != null) return;
         cancel = false;
-        progress("Descargando la versión nueva…");
+        bar = a;
+        progress("Descargando la versión nueva…", 0);
         new Thread(() -> {
             try {
                 prepare(r);
                 busy = null;
-                Notice.end("actualizar", "Actualización lista");
+                Notice.progress("Versión nueva lista: clic aquí para instalarla", 1, () -> offerRestart(a));
                 SwingUtilities.invokeLater(() -> { if (!a.isFinishing()) offerRestart(a); });
             } catch (Exception e) {
                 boolean stop = cancel;
                 try { deleteTree(new File(home(), STAGE)); } catch (IOException ignored) { } // queda para el próximo arranque
                 busy = null;
-                Notice.end("actualizar", stop ? "Descarga cancelada" : "No se pudo actualizar");
+                Notice.progress(null, 0, null);
+                Notice.flash(stop ? "Descarga cancelada" : "No se pudo actualizar");
                 if (!stop) SwingUtilities.invokeLater(() -> { if (!a.isFinishing()) manual(a, r, "Motivo: " + reason(e) + "."); });
             }
         }, "dm-descarga").start();
     }
 
-    private static void progress(String s) { busy = s; Notice.begin("actualizar", s); }
+    /** La pantalla que pidió la descarga (en las pruebas puede no haber). */
+    private static MotionActivity bar;
+    /** Parte de la barra de avance que es bajar; lo que queda es descomprimir. */
+    private static final float DOWN = 0.85f;
+
+    private static void progress(String s, float f) {
+        busy = s;
+        MotionActivity a = bar;
+        Notice.progress(s, f, a == null ? null : () -> check(a));
+    }
 
     // ---------------------------------------------------------------- bajar y descomprimir
     /** Deja la versión nueva completa y revisada en STAGE/nueva. */
@@ -220,12 +231,12 @@ final class Updater {
                 md.update(buf, 0, n);
                 done += n;
                 long now = System.currentTimeMillis();
-                if (now - last > 300 && r.size > 0) { last = now; progress("Descargando la versión nueva: " + Math.min(100, done * 100 / r.size) + " %"); }
+                if (now - last > 300 && r.size > 0) { last = now; progress("Descargando la versión nueva: " + Math.min(100, done * 100 / r.size) + " %", DOWN * Math.min(1, done / (float) r.size)); }
             }
         }
         if (r.size > 0 && done != r.size) throw new IOException("la descarga quedó incompleta");
         if (r.sha != null && !r.sha.equalsIgnoreCase(java.util.HexFormat.of().formatHex(md.digest()))) throw new IOException("la descarga llegó dañada");
-        progress("Preparando la versión nueva…");
+        progress("Preparando la versión nueva…", DOWN);
         unzip(zip, fresh);
         File cfg = new File(fresh, "app/DUAL Motion.cfg");
         if (!new File(fresh, EXE).isFile() || !new File(fresh, "runtime").isDirectory() || !cfg.isFile()
@@ -248,8 +259,10 @@ final class Updater {
             }
             if (root == null) throw new IOException("el archivo descargado no trae el programa");
             java.nio.file.Path base = dir.toPath().toAbsolutePath().normalize();
+            int k = 0;
             for (ZipEntry e : es) {
                 stopIfCancelled();
+                if (++k % 20 == 0) progress("Preparando la versión nueva…", DOWN + (0.99f - DOWN) * k / es.size());
                 String n = e.getName().replace('\\', '/');
                 if (!n.startsWith(root) || n.length() == root.length()) continue;
                 java.nio.file.Path p = base.resolve(n.substring(root.length())).normalize();

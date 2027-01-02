@@ -87,7 +87,29 @@ public final class Render {
         }
     }
 
+    /** Giro y escala propios de un objeto (Shape.m), alrededor de su punto n[0], n[1]. Identidad si no tiene. */
+    public static Matrix objMatrix(MDoc.Shape s) {
+        Matrix o = new Matrix();
+        if (s.m == null || s.n.length < 2) return o;
+        float x = s.n[0], y = s.n[1], a = s.m[0], b = s.m[1], c = s.m[2], d = s.m[3];
+        o.setValues(new float[]{a, c, x - a * x - c * y, b, d, y - b * x - d * y, 0, 0, 1});
+        return o;
+    }
+
+    private static float objScale(MDoc.Shape s) {
+        return Math.max(0.01f, (float) (Math.hypot(s.m[0], s.m[1]) + Math.hypot(s.m[2], s.m[3])) / 2);
+    }
+
+    /** Rectángulo derecho que ocupa la forma en el clave, con su giro y escala propios. */
     public static RectF bounds(MDoc.Shape s) {
+        if (s.m == null) return rawBounds(s);
+        RectF r = new RectF();
+        objMatrix(s).mapRect(r, rawBounds(s));
+        return r;
+    }
+
+    /** Lo mismo antes de su giro y escala propios. */
+    public static RectF rawBounds(MDoc.Shape s) {
         if (s.isInst()) { RectF r = new RectF(); instBounds(s, TOOLS.get().elapsed, r); return r; }
         if (s.isImg()) return imgRect(s, new RectF());
         if (s.isText()) { if (s.bounds == null) s.bounds = textRect(s, new RectF()); return s.bounds; }
@@ -103,7 +125,12 @@ public final class Render {
     /** Rectángulo derecho (sin girar) que ocupa la forma después de aplicarle m, ajustado a su contorno. */
     public static RectF boundsIn(MDoc.Shape s, Matrix m) {
         RectF r = new RectF();
-        if (s.isObj() || s.isText()) { m.mapRect(r, bounds(s)); return r; }
+        if (s.isObj() || s.isText()) {
+            Matrix o = objMatrix(s);
+            o.postConcat(m);
+            o.mapRect(r, rawBounds(s));
+            return r;
+        }
         Path q = new Path();
         path(s).transform(m, q);
         q.computeBounds(r, true);
@@ -123,9 +150,14 @@ public final class Render {
     public static void shape(Canvas c, MDoc.Shape s, int tint, int outline, float hair) {
         Tools t = TOOLS.get();
         if (s.hasFx() && tint == 0 && outline == 0 && t.sil == 0 && s != t.skip) effects(c, s, hair);
-        if (s.isInst()) { instance(c, s, tint, outline, hair); return; }
-        if (s.isImg()) { image(c, s, tint, outline, hair); return; }
-        if (s.isText()) { text(c, s, tint, outline, hair); return; }
+        if (s.m != null && s != t.skip) { // objeto girado o escalado por su cuenta
+            int save = c.save();
+            c.concat(objMatrix(s));
+            object(c, s, tint, outline, hair / objScale(s));
+            c.restoreToCount(save);
+            return;
+        }
+        if (s.isObj()) { object(c, s, tint, outline, hair); return; }
         Path p = path(s);
         if (t.sil != 0) { // silueta: relleno y trazo del mismo color, con el desenfoque puesto
             if (s.fill != 0 && s.closed) c.drawPath(p, t.silF);
@@ -148,6 +180,12 @@ public final class Render {
             strokeP.setStrokeWidth(s.width);
             c.drawPath(p, strokeP);
         }
+    }
+
+    private static void object(Canvas c, MDoc.Shape s, int tint, int outline, float hair) {
+        if (s.isInst()) instance(c, s, tint, outline, hair);
+        else if (s.isImg()) image(c, s, tint, outline, hair);
+        else text(c, s, tint, outline, hair);
     }
 
     // ---------------------------------------------------------------- efectos: sombra y resplandor
@@ -340,7 +378,7 @@ public final class Render {
         if (outline != 0) { // modo contorno: solo el marco
             t.stroke.setColor(outline);
             t.stroke.setStrokeWidth(hair);
-            c.drawRect(bounds(s), t.stroke);
+            c.drawRect(rawBounds(s), t.stroke);
             return;
         }
         Paint fp, sp;
@@ -575,7 +613,15 @@ public final class Render {
 
     /** ¿El punto (x, y) toca la forma? tol en unidades del documento. */
     public static boolean hit(MDoc.Shape s, float x, float y, float tol, int mode) {
-        RectF b = new RectF(bounds(s));
+        if (s.m != null) { // se prueba en sus coordenadas, sin su giro ni su escala
+            Matrix i = new Matrix();
+            if (!objMatrix(s).invert(i)) return false;
+            float[] q = {x, y};
+            i.mapPoints(q);
+            x = q[0]; y = q[1];
+            tol /= objScale(s);
+        }
+        RectF b = new RectF(rawBounds(s));
         // un símbolo se puede tocar en todo lo que ocupa en cualquiera de sus cuadros (no solo en el que se ve
         // ahora: si ese cuadro está vacío o el dibujo quedó en otra parte, no había cómo tocarlo para editarlo)
         if (s.isInst()) {

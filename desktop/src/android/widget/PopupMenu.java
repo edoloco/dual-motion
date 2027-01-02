@@ -34,7 +34,9 @@ public class PopupMenu {
         java.awt.Font f = new java.awt.Font("Segoe UI", java.awt.Font.PLAIN, 12).deriveFont(15 * d);
         for (I it : menu.items) {
             if (!it.visible) continue;
-            JMenuItem mi = new JMenuItem(it.title.toString());
+            String[] t = it.title.toString().split("\t"); // "Cortar\tCtrl+X": el atajo va a la derecha, alineado
+            JMenuItem mi = new JMenuItem(t[0]);
+            if (t.length > 1) mi.setAccelerator(javax.swing.KeyStroke.getKeyStroke(t[1].replace("Ctrl+", "ctrl ")));
             mi.setFont(f);
             mi.setEnabled(it.enabled);
             mi.addActionListener(e -> { if (l != null) l.onMenuItemClick(it); });

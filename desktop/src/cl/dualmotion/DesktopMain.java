@@ -68,6 +68,7 @@ public final class DesktopMain {
 
         Toast.sink = DesktopMain::toast;
         Theme.onApply = DesktopMain::skin;
+        MotionActivity.deskMenu = Menus::new;
         Activity.intents = new Intents();
         MotionActivity.desk = !Boolean.getBoolean("dm.phone"); // dm.phone: solo para probar el lado del teléfono en el PC
 

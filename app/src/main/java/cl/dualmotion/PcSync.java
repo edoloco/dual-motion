@@ -187,7 +187,7 @@ final class PcSync {
             LinearLayout col = new LinearLayout(a);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(a.dp(20), a.dp(8), a.dp(20), 0);
-            col.addView(Ui.label(a, "No encuentro el PC solo. Escribe la IP que muestra DUAL Motion en el PC (☰ › Conexión):", 13, Ui.INK));
+            col.addView(Ui.label(a, "No encuentro el PC solo. Escribe la IP que muestra DUAL Motion en el PC (menú Teléfono › Conexión):", 13, Ui.INK));
             col.addView(ip);
             new AlertDialog.Builder(a, Theme.dialog())
                     .setTitle("Conectar con el PC").setView(col)
