@@ -36,7 +36,7 @@ public class PopupMenu {
             if (!it.visible) continue;
             String[] t = it.title.toString().split("\t"); // "Cortar\tCtrl+X": el atajo va a la derecha, alineado
             JMenuItem mi = new JMenuItem(t[0]);
-            if (t.length > 1) mi.setAccelerator(javax.swing.KeyStroke.getKeyStroke(t[1].replace("Ctrl+", "ctrl ")));
+            if (t.length > 1) mi.setAccelerator(javax.swing.KeyStroke.getKeyStroke(t[1].replace("Ctrl+", "ctrl ").replace("Mayús+", "shift ").replace("Supr", "DELETE")));
             mi.setFont(f);
             mi.setEnabled(it.enabled);
             mi.addActionListener(e -> { if (l != null) l.onMenuItemClick(it); });

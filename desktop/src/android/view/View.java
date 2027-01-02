@@ -305,6 +305,13 @@ public class View {
     boolean wantsTouch() { return visibility == VISIBLE && (touchL != null || clickable || longClickable || customTouch()); }
     /** Botón derecho sin arrastrar (en Android existe desde la API 24). true si lo usó. */
     public boolean performContextClick(float x, float y) { return false; }
+    private static final HashMap<Class<?>, Boolean> menus = new HashMap<>();
+    private boolean ownMenu() {
+        return menus.computeIfAbsent(getClass(), k -> {
+            try { return k.getMethod("performContextClick", float.class, float.class).getDeclaringClass() != View.class; }
+            catch (Exception e) { return false; }
+        });
+    }
     /** Rueda del mouse (dy en píxeles; shift = horizontal). true si la usó. */
     protected boolean onWheel(float x, float y, float dy, boolean shift) { return false; }
 
@@ -429,6 +436,8 @@ public class View {
                 mode = 2;
                 right = SwingUtilities.isRightMouseButton(e) ? p : null;
                 t.touch(MotionEvent.ACTION_POINTER_DOWN, p[0] - 200, p[1], p[0] + 200, p[1]);
+            } else if (SwingUtilities.isRightMouseButton(e) && t.ownMenu()) {
+                mode = 4; // su propio menú, al soltar
             } else if (SwingUtilities.isRightMouseButton(e)) {
                 if (t.longL != null && t.touchL == null) { t.performLongClick(); tgt = null; return; }
                 if (t.customTouch() || t.touchL != null) {
@@ -456,6 +465,13 @@ public class View {
         @Override public void mouseReleased(MouseEvent e) {
             if (tgt == null) return;
             float[] p = at(e, tgt);
+            if (mode == 4) {
+                View t = tgt;
+                mode = 0;
+                tgt = null;
+                t.performContextClick(p[0], p[1]);
+                return;
+            }
             if ((mode == 1 && SwingUtilities.isLeftMouseButton(e)) || mode == 2) {
                 View t = tgt;
                 float[] menu = right;

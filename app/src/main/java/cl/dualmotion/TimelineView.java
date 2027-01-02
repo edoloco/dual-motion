@@ -25,6 +25,10 @@ public final class TimelineView extends View {
         void addLayer();
         void delLayer();
         void frameMenu(int layer, int frame);
+        /** Botón derecho sobre un fotograma (o sobre los elegidos): menú en ese punto de la línea de tiempo. */
+        void framesMenu(float x, float y);
+        /** Se empezó a elegir fotogramas: lo que estaba elegido en la mesa se suelta. */
+        void rangeStarted();
         /** Mantener presionado el nombre: menú de la capa (renombrar, eliminar, subir, bajar…). */
         void layerMenu(int layer);
         /** Capas de la línea de tiempo que se ve (la escena o el símbolo que se edita). */
@@ -98,6 +102,7 @@ public final class TimelineView extends View {
         State st = host.st();
         int cur = host.shownFrame();
         clampScroll();
+        range = range();
         int w = getWidth(), h = getHeight();
         c.drawColor(Ui.PAPER);
 
@@ -154,7 +159,8 @@ public final class TimelineView extends View {
             p.setStyle(Paint.Style.FILL);
             p.setColor(bg);
             c.drawRect(x, y, x + cellW, y + rowH, p);
-            boolean selected = l == st.layer && f == st.frame;
+            boolean selected = range == null ? l == st.layer && f == st.frame
+                    : l >= range[0] && l <= range[1] && f >= range[2] && f <= range[3];
             if (selected) { p.setColor(Ui.TL_CUR); c.drawRect(x, y + dp, x + cellW, y + rowH - dp, p); }
             // líneas: en los tramos solo al empezar un clave
             p.setColor(inSpan ? Ui.TL_KEYLINE : Ui.TL_CELLLINE);
@@ -327,14 +333,18 @@ public final class TimelineView extends View {
     private boolean edgeOn;
 
     private boolean atEdge() {
-        return MotionActivity.desk && moved && !longDone && (zone == 0 || keyDragL >= 0) && lastX >= getWidth() - cellW;
+        if (!MotionActivity.desk || !moved || longDone) return false;
+        if (ranging && lastX < nameW && scrollX > 0) return true;
+        return (zone == 0 || keyDragL >= 0 || ranging) && lastX >= getWidth() - cellW;
     }
 
     private void onEdge() {
         edgeOn = atEdge();
         if (!edgeOn) return;
-        scrollX += 2 * cellW;
-        if (zone == 0) scrub(getWidth() - 1);
+        scrollX += lastX < nameW ? -2 * cellW : 2 * cellW;
+        clampScroll();
+        if (ranging) rangeTo(lastX, lastY);
+        else if (zone == 0) scrub(getWidth() - 1);
         else keyDragTo = frameAt(getWidth() - 1);
         invalidate();
         postDelayed(edge, 40);
@@ -363,6 +373,13 @@ public final class TimelineView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_POINTER_DOWN: // PC: el botón del medio (o Alt y arrastrar) desplaza la grilla
+                if (!MotionActivity.desk) return true;
+                lastX = downX = x; lastY = downY = y;
+                moved = longDone = false;
+                keyDragL = layerDragL = dragI = -1;
+                zone = 4;
+                return true;
             case MotionEvent.ACTION_DOWN:
                 downX = lastX = x; downY = lastY = y;
                 moved = longDone = false;
@@ -370,11 +387,15 @@ public final class TimelineView extends View {
                 if (zone == 0) scrub(x);
                 if (zone == 2) clipDown(x, y);
                 // arrastrar el fotograma clave que ya está elegido lo mueve (como en Flash)
+                // (en el PC, el que se eligió con un clic: desde cualquier otro, arrastrar elige varios)
                 keyDragL = -1;
-                if (zone == 2 && dragI < 0) {
+                ranging = false;
+                shift = MotionActivity.desk && (e.getMetaState() & android.view.KeyEvent.META_SHIFT_ON) != 0;
+                if (zone == 2 && dragI < 0 && !shift) {
                     int kl = rowAt(y), kf = frameAt(x);
                     MDoc.Layer KL = kl >= 0 && kl < host.layers().size() ? host.layers().get(kl) : null;
-                    if (KL != null && !KL.audio && kl == host.st().layer && kf == host.st().frame && KL.keys.containsKey(kf)) {
+                    if (KL != null && !KL.audio && kl == host.st().layer && kf == host.st().frame && KL.keys.containsKey(kf)
+                            && (!MotionActivity.desk || range() == null && kl == pickL && kf == pickF)) {
                         keyDragL = kl; keyDragFrom = kf; keyDragTo = kf;
                     }
                 }
@@ -391,6 +412,7 @@ public final class TimelineView extends View {
                 if (moved && !longDone) {
                     if (zone == 0) scrub(x);
                     else if (zone == 2 && dragI >= 0) clipMove(x);
+                    else if (ranging || rangeStart()) rangeTo(x, y);
                     else if (keyDragL >= 0) { keyDragTo = Math.max(0, frameAt(x)); invalidate(); }
                     else if (layerDragL >= 0) {
                         // cerca del borde de arriba o de abajo la lista se desplaza sola
@@ -401,8 +423,8 @@ public final class TimelineView extends View {
                         layerDragTo = Math.max(0, Math.min(host.layers().size() - 1, rowAt(Math.max(headerH, Math.min(getHeight() - 1, y)))));
                         invalidate();
                     }
-                    else if (zone == 1 || zone == 2) {
-                        if (zone == 2) scrollX -= x - lastX;
+                    else if (zone == 1 || zone == 2 || zone == 4) {
+                        if (zone != 1) scrollX -= x - lastX;
                         scrollY -= y - lastY;
                         clampScroll();
                         invalidate();
@@ -414,9 +436,11 @@ public final class TimelineView extends View {
             case MotionEvent.ACTION_UP:
                 stopEdge();
                 removeCallbacks(longPress);
+                if (ranging) { ranging = false; invalidate(); return true; }
                 if (keyDragL >= 0 && moved && !longDone) {
                     int kl = keyDragL;
                     keyDragL = -1;
+                    pickL = kl; pickF = keyDragTo;
                     if (keyDragTo != keyDragFrom) host.moveKey(kl, keyDragFrom, keyDragTo);
                     invalidate();
                     return true;
@@ -444,6 +468,7 @@ public final class TimelineView extends View {
                 removeCallbacks(longPress);
                 keyDragL = -1;
                 layerDragL = -1;
+                ranging = false;
                 dragClip = null;
                 dragI = -1;
                 invalidate();
@@ -464,7 +489,7 @@ public final class TimelineView extends View {
             else if (x < 96 * dp) host.addSound();
             return;
         }
-        if (zone == 0) return;
+        if (zone == 0 || zone == 4) return;
         int l = rowAt(y);
         if (l < 0 || l >= host.layers().size()) return;
         if (zone == 1) {
@@ -484,10 +509,95 @@ public final class TimelineView extends View {
         }
         int f = frameAt(x);
         if (f >= 0) {
+            if (shift) { // Mayús + clic: desde el fotograma actual (o donde empezó lo elegido) hasta aquí
+                if (range() == null) { ancL = host.st().layer; ancF = host.st().frame; host.rangeStarted(); }
+                rangeTo(x, y);
+                return;
+            }
             host.select(l, f);
+            pickL = l; pickF = f;
             MDoc.Layer L = host.layers().get(l);
             if (!L.audio && L.keys.containsKey(f)) host.keyTapped(l, f);
         }
+    }
+
+    // ---------------------------------------------------------------- elegir varios fotogramas (PC, como en Flash)
+    private int ancL, ancF, endL, endF;              // dónde empezó y hasta dónde llega lo elegido
+    private java.util.List<MDoc.Layer> rangeOf;      // la línea de tiempo donde se eligió (null = nada)
+    private boolean ranging, shift;
+    private int[] range;                             // el de este dibujo
+    private int pickL = -1, pickF = -1;              // el fotograma que se eligió con un clic (arrastrarlo lo mueve)
+
+    /** Fotogramas elegidos: {primera capa, última capa, primer fotograma, último fotograma}, o null. */
+    int[] range() {
+        java.util.List<MDoc.Layer> T = host.layers();
+        if (rangeOf == null || rangeOf != T || Math.max(ancL, endL) >= T.size()) return null;
+        return new int[]{Math.min(ancL, endL), Math.max(ancL, endL), Math.min(ancF, endF), Math.max(ancF, endF)};
+    }
+
+    /** Elige un solo fotograma, como si se hubiera arrastrado dentro de él. */
+    void pickOne(int l, int f) { ancL = endL = l; ancF = endF = f; rangeOf = host.layers(); invalidate(); }
+
+    void clearRange() { if (rangeOf != null) { rangeOf = null; invalidate(); } }
+
+    /** ¿Este arrastre elige fotogramas? Solo con el mouse del PC y sobre una capa: con el dedo, arrastrar desplaza. */
+    private boolean rangeStart() {
+        if (!MotionActivity.desk || zone != 2 || keyDragL >= 0) return false;
+        int l = rowAt(downY), f = frameAt(downX);
+        if (l < 0 || l >= host.layers().size() || f < 0) return false;
+        if (!shift || range() == null) {
+            ancL = shift ? host.st().layer : l;
+            ancF = shift ? host.st().frame : f;
+        }
+        ranging = true;
+        host.rangeStarted();
+        return true;
+    }
+
+    /** Lleva lo elegido (y el cabezal) hasta el fotograma que está en ese punto. */
+    private void rangeTo(float x, float y) {
+        if (ranging) { // más arriba o más abajo de lo que se ve, la lista de capas se desplaza sola
+            if (y < headerH) scrollY -= rowH / 4f;
+            else if (y > getHeight()) scrollY += rowH / 4f;
+            clampScroll();
+        }
+        int l = Math.max(0, Math.min(host.layers().size() - 1, rowAt(Math.max(headerH, Math.min(getHeight() - 1, y)))));
+        int f = Math.max(0, frameAt(Math.max(nameW, Math.min(getWidth() - 1, x))));
+        if (rangeOf == host.layers() && l == endL && f == endF) { invalidate(); return; }
+        if (l != host.st().layer || f != host.st().frame) host.select(l, f); // suelta lo elegido: se pone después
+        endL = l; endF = f;
+        rangeOf = host.layers();
+        pickL = pickF = -1;
+        invalidate();
+    }
+
+    /** Botón derecho: sobre lo elegido lo conserva; en otro fotograma, elige ese. Abre el menú ahí mismo. */
+    @Override public boolean performContextClick(float x, float y) {
+        int l = rowAt(y), f = frameAt(x);
+        if (y < headerH || l < 0 || l >= host.layers().size()) return true;
+        removeCallbacks(longPress);
+        downX = lastX = x; downY = lastY = y;
+        moved = false;
+        zone = x < nameW ? 1 : 2;
+        dragI = -1;
+        if (zone == 2) clipDown(x, y);
+        if (zone == 1 || host.layers().get(l).audio) onLong();
+        else {
+            int[] r = range();
+            if (r == null || l < r[0] || l > r[1] || f < r[2] || f > r[3]) { clearRange(); host.select(l, f); }
+            host.framesMenu(x, y);
+        }
+        longDone = true;
+        dragI = -1;
+        return true;
+    }
+
+    /** Rueda del mouse (View.onWheel del PC): las capas, si no caben; si caben o con Mayús, los fotogramas. */
+    protected boolean onWheel(float x, float y, float dy, boolean sh) {
+        if (!sh && host.layers().size() * rowH > getHeight() - headerH) scrollY += dy; else scrollX += dy;
+        clampScroll();
+        invalidate();
+        return true;
     }
 
     // ---------------------------------------------------------------- mover fotogramas clave
@@ -673,5 +783,5 @@ public final class TimelineView extends View {
     }
 
     /** Toque simple en una fila de sonido: también selecciona el trozo (lo hace clipDown). */
-    public void clearClipSel() { selClipL = selClipI = -1; invalidate(); host.clipSelected(); }
+    public void clearClipSel() { clearRange(); selClipL = selClipI = -1; invalidate(); host.clipSelected(); }
 }

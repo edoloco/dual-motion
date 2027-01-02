@@ -671,6 +671,18 @@ el código no usa `R`).
   `Render.bounds` ya lo cuenta, `rawBounds` no. Una versión anterior de la app lo ignora: dibuja el objeto sin girar.
 - `validateSel`: si al editar en medio de una interpolación se crea ahí el clave, lo elegido sigue elegido.
 
+## PC: elegir varios fotogramas (ene. 2027)
+- `TimelineView.range`: con el mouse, arrastrar sobre las capas elige fotogramas (de una o varias capas) y Mayús + clic extiende.
+  Solo un clave elegido antes con un clic (`pickL`, `pickF`) se mueve al arrastrarlo. Lo elegido se suelta con un clic, al
+  cambiar el documento o al elegir algo en la mesa. Solo en el PC (`desk`): en los teléfonos el dedo sigue desplazando.
+- Desplazar la grilla en el PC: rueda (con Mayús, siempre fotogramas), botón del medio, Alt + arrastrar o arrastrar bajo las capas.
+- Botón derecho (`performContextClick` → `MotionActivity.framesMenu`): menú de los fotogramas elegidos o del que está bajo el mouse.
+  En el teléfono sigue `frameMenu` (mantener presionado). Una vista del PC con menú propio solo redefine `performContextClick`.
+- Con fotogramas elegidos, Ctrl+C / X / V, Supr y Mayús+F5 son para ellos (`copyRange`, `rangeOp`). Varias capas se copian como
+  `{n, rows:[{n, keys}]}`. Órdenes: `pasteRows {l,f,n,rows}`, `clearFrames` y `delFrames {l,l2,f,n}`: un solo ↶, saltan las capas
+  de sonido y las bloqueadas, y lo que se veía antes y después del tramo no cambia.
+- Prueba: paso `fotogramas` de `Recuperar`.
+
 ## PC: sin límite de fotogramas (ene. 2027)
 - `TimelineView.clampScroll`: en los teléfonos la línea de tiempo llega hasta 60 fotogramas después del último; en el PC
   (`MotionActivity.desk`) no tiene tope. Con el cabezal o un clave arrastrado al borde derecho sigue avanzando sola
