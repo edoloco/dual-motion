@@ -493,7 +493,7 @@ final class Files {
                         if (!ok) { openFailed(a, Uri.fromFile(f)); return; }
                         a.prefs().edit().remove("docUri").putString("docName", bases[w] + " (recuperado).dmo").apply();
                         a.markDirtyAfterRecover();
-                        Ui.toast(a, "Recuperado. Guárdalo con ☰ › Guardar como…");
+                        Ui.toast(a, "Recuperado. Guárdalo con " + MotionActivity.where("Archivo", "Guardar como…"));
                     });
                 })
                 .setNegativeButton("Cerrar", null).show();

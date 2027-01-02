@@ -74,6 +74,25 @@ final class Notice {
         return null;
     }
 
+    /** Una descarga larga (la versión nueva del programa): texto, cuánto lleva (0 a 1) y qué hacer al tocar la barra. */
+    private static String loadText;
+    private static float load;
+    private static Runnable loadTap;
+
+    /** Avance de la descarga: pinta la barra del naranja al verde. En 1 está lista y la barra queda verde. text null = quitarla. */
+    static void progress(String text, float f, Runnable tap) {
+        synchronized (Notice.class) { loadText = text; load = Math.max(0, Math.min(1, f)); loadTap = tap; }
+        changed();
+    }
+
+    /** Tocaron la barra: true si había una descarga que atender. */
+    static boolean tapped() {
+        Runnable r;
+        synchronized (Notice.class) { r = loadText == null ? null : loadTap; }
+        if (r != null) r.run();
+        return r != null;
+    }
+
     private static void changed() { main.post(() -> { if (bar != null) bar.refresh(); }); }
 
     /** Nombre de este aparato para mostrarlo en el otro ("Redmi Note 9S"). */
@@ -114,8 +133,19 @@ final class Notice {
             invalidate();
             removeCallbacks(tick);
             boolean b;
-            synchronized (Notice.class) { b = !busy.isEmpty(); }
+            synchronized (Notice.class) { b = !busy.isEmpty() || loadText != null && load < 1; }
             if (b && bar == this) postDelayed(tick, 80); // gira mientras trabaja
+        }
+
+        /** Del naranja (recién empieza) al verde (lista); oscuros, para que la letra blanca se lea. El verde entra hacia el final. */
+        static int loadColor(float f) {
+            f *= f;
+            int a = 0xFFDE640A, b = 0xFF1E8A4F, c = 0xFF;
+            for (int sh = 16; sh >= 0; sh -= 8) {
+                int x = (a >> sh) & 0xFF, y = (b >> sh) & 0xFF;
+                c = c << 8 | Math.round(x + (y - x) * f);
+            }
+            return c;
         }
 
         private float dp(float v) { return v * getResources().getDisplayMetrics().density; }
@@ -128,10 +158,13 @@ final class Notice {
         }
 
         @Override protected void onDraw(Canvas c) {
-            String job = null, prob = null, fl = null;
+            String job = null, prob = null, fl = null, ld;
+            float lf;
             synchronized (Notice.class) {
                 for (Object[] b : busy.values()) job = (String) b[0];
                 for (String s : problems.values()) prob = s;
+                ld = loadText;
+                lf = load;
                 if (System.currentTimeMillis() < flashUntil) fl = flash;
             }
             float w = getWidth(), h = getHeight(), mid = h / 2;
@@ -156,9 +189,21 @@ final class Notice {
             c.drawText(t, left + dp(8), base, p);
             p.setFakeBoldText(false);
 
+            // de fondo, lo que lleva la descarga (hasta donde empieza el nombre del aparato)
+            if (ld != null) {
+                float end = left - dp(4);
+                p.setColor(loadColor(lf));
+                c.save();
+                c.clipRect(0, 0, end * lf, h);
+                r.set(0, 0, end, h);
+                c.drawRoundRect(r, dp(8), dp(8), p);
+                c.restore();
+            }
+
             // a la izquierda: qué está pasando
             float ic = m + dp(10), rad = dp(5);
             String s;
+            if (ld != null && lf < 1) job = ld;
             if (job != null) {
                 s = job;
                 p.setStyle(Paint.Style.STROKE);
@@ -167,12 +212,16 @@ final class Notice {
                 r.set(ic - rad, mid - rad, ic + rad, mid + rad);
                 c.drawArc(r, (System.currentTimeMillis() / 3) % 360, 270, false, p);
                 p.setStyle(Paint.Style.FILL);
+            } else if (ld != null && prob == null && fl == null) { // lista para instalar
+                s = ld;
+                p.setColor(0xFFFFFFFF);
+                c.drawCircle(ic, mid, dp(4.5f), p);
             } else {
                 s = prob != null ? prob : fl != null ? fl : idle.get();
                 p.setColor(prob != null ? RED : fl == null && pending.get() ? AMBER : GREEN);
                 c.drawCircle(ic, mid, dp(4.5f), p);
             }
-            p.setColor(ink);
+            p.setColor(ld != null ? 0xFFFFFFFF : ink);
             p.setTextSize(dp(12.5f));
             float x = ic + dp(12);
             c.drawText(fit(s, left - x - dp(8)), x, base, p);

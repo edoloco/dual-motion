@@ -473,8 +473,8 @@ el código no usa `R`).
 ## Grosores predeterminados
 - Debajo de la barra de Grosor hay 4 botones (por defecto 2, 4, 8, 15; prefs `widthPresets`). Tocar = usar;
   mantener presionado (clic derecho en el PC) = cambiar su valor (`editWidthPreset`). El que coincide se ve verde.
-- El ☰ del panel de propiedades solo aparece con dos teléfonos (en un solo teléfono y en el PC está el ☰ de la mesa).
-- En el PC el menú ☰ no muestra "Cambiar el papel de este teléfono", "Permisos para la mesa" ni "Traer la mesa al frente".
+- El ☰ del panel de propiedades solo aparece con dos teléfonos (en un solo teléfono está el ☰ de la mesa). El PC no tiene
+  ☰: tiene la barra de menús (`Menus`, ver "PC: barra de menús").
 - Shim de escritorio: `AlertDialog` cierra primero y después llama al listener (si la opción abría otro diálogo,
   ese quedaba como hijo del que se cerraba y desaparecía: "Renombrar" no hacía nada). Enter en un `EditText` de una
   línea dispara el botón de aceptar.
@@ -622,3 +622,16 @@ el código no usa `R`).
   manda la versión anterior: no cambiarlos**, ni el nombre del .exe, ni la carpeta dentro del zip.
 - Solo toca lo que trae el zip; lo que la persona guardó en la carpeta queda. Sin permiso de escritura ofrece el zip a mano.
 - Prueba completa: `desktop/test/actualizar.sh` (solo Windows, en cada pull request). `-Ddm.updates=URL` cambia el servidor.
+
+## PC: barra de menús, avance de la descarga y panel ordenado (ene. 2027)
+- `desktop/src/cl/dualmotion/Menus.java`: Archivo, Edición, Insertar, Ver, Reproducir, Teléfono y Ayuda, bajo la barra de
+  notificaciones (`MotionActivity.deskMenu`, lo pone `DesktopMain`). Reemplaza al ☰, que en el PC no existe. Una opción
+  nueva del PC va ahí; si también es de los teléfonos, además en `MotionActivity.menu()`. En los textos que dicen dónde está
+  algo, usar `MotionActivity.where(menú, opción)`. Con un menú abierto, el teclado es del menú (`Activity`).
+- `Notice.progress(texto, 0..1, alTocar)`: avance de la versión nueva, pintado en la barra del naranja al verde
+  (`Bar.loadColor`); en 1 queda verde hasta que se instala y tocarla ofrece reiniciar.
+- La versión va al pie de las herramientas (`buildTools`, solo PC).
+- Panel de propiedades: `divider(col)` separa las secciones. Efectos: cada uno con + / − (`fxSection`, prefs `fxGlowOpen` y
+  `fxShadOpen`) y deslizadores (`FxRow`), que aplican al soltar (un solo ↶) y prenden el efecto si estaba apagado. Sobre
+  ellos la rueda del mouse desplaza el panel, no cambia el valor.
+- Prueba: paso `interfaz` de `desktop/test/run.sh` (deja fotos en `desktop/build/test`).

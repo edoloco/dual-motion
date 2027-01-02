@@ -801,8 +801,10 @@ public final class StageView extends View {
             chipBack.set(m + w + 8 * dp, m, m + w + 8 * dp + bw, m + h);
             chip(c, chipBack, b, true);
         } else chipBack.setEmpty();
-        chipMenu.set(getWidth() - m - h * 1.4f, m, getWidth() - m, m + h);
-        chip(c, chipMenu, "☰", false);
+        if (!MotionActivity.desk) { // el PC tiene su barra de menús arriba
+            chipMenu.set(getWidth() - m - h * 1.4f, m, getWidth() - m, m + h);
+            chip(c, chipMenu, "☰", false);
+        }
         String z = Math.round(s * 100) + " %";
         float zw = textP.measureText(z) + 28 * dp;
         chipFit.set(getWidth() - m - zw, getHeight() - m - h, getWidth() - m, getHeight() - m);

@@ -221,12 +221,12 @@ final class Updater {
 
     private static void offer(MotionActivity a, Release r) {
         boolean nw = newer(r.tag, installed(a));
-        // en la mesa del PC lo conectado es el programa de Windows: no instala APK, se actualiza desde su propio ☰
+        // en la mesa del PC lo conectado es el programa de Windows: no instala APK, se actualiza desde su propio menú Ayuda
         boolean pc = a.isMesaRole(), both = !pc && LinkService.isConnected();
         AlertDialog.Builder b = new AlertDialog.Builder(a, Theme.dialog())
                 .setTitle(nw ? "Hay una versión nueva" : "Ya tienes la última versión")
                 .setMessage("Instalada: " + clean(installed(a)) + "\nÚltima: " + clean(r.tag)
-                        + (pc ? "\n\nSe actualiza solo este teléfono. El PC se actualiza aparte: en el PC, ☰ › Buscar actualización."
+                        + (pc ? "\n\nSe actualiza solo este teléfono. El PC se actualiza aparte: en el PC, Ayuda › Buscar actualización."
                         : both ? "\n\nSe actualizan los dos teléfonos: en el otro aparece el instalador (o un aviso para tocar)."
                         : "\n\nEl otro teléfono no está conectado: actualízalo después."))
                 .setNegativeButton("Ahora no", null);

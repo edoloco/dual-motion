@@ -412,7 +412,7 @@ public final class MotionActivity extends Activity
         if (playing && !previewOpen() && !isEdit()) { stopHere(); return; }
         if (previewLayer != null && previewLayer.getVisibility() == View.VISIBLE) { closePreview(); return; }
         // en el PC, Esc es el "atrás" del teléfono: cierra lo que esté abierto, pero nunca el programa
-        // (se cierra con la X o ☰ › Cerrar, que preguntan)
+        // (se cierra con la X o Archivo › Cerrar, que preguntan)
         if (desk) { if (stage != null) { stage.clearSel(); stage.invalidate(); } return; }
         super.onBackPressed();
     }
@@ -482,7 +482,7 @@ public final class MotionActivity extends Activity
     }
 
     /** Cambia el tema y arma de nuevo la pantalla; el documento, lo elegido y el deshacer siguen como estaban. */
-    private void useTheme(int t) {
+    void useTheme(int t) {
         if (t == Theme.current) return;
         if (playing) stopHere();
         Theme.save(prefs, t);
@@ -620,7 +620,7 @@ public final class MotionActivity extends Activity
         if (desk) { // en el PC, aquí va la barra de notificaciones: qué está haciendo y qué aparato está conectado
             docLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
             noticeBar = new Notice.Bar(this, docLabel.getCurrentTextColor(), this::idleText, this::unsaved, this::dualShown);
-            noticeBar.setOnClickListener(v -> connectionDialog());
+            noticeBar.setOnClickListener(v -> { if (!Notice.tapped()) connectionDialog(); });
             head.addView(noticeBar, new LinearLayout.LayoutParams(0, dp(28), 2));
         } else {
             connLabel = Ui.label(this, isSolo() ? "Un solo teléfono" : "Buscando el extendido…", 13, 0xFFFFFFFF);
@@ -644,6 +644,7 @@ public final class MotionActivity extends Activity
         }
         head.addView(new Ui.AeroClose(this, this::askQuit), lpMargins(dp(34), dp(34), dp(8), 0, 0, 0));
         center.addView(head);
+        if (desk && deskMenu != null) center.addView(deskMenu.apply(this), lpMargins(-1, dp(26), 0, 0, 0, dp(4)));
 
         // línea de tiempo
         tl = new TimelineView(this, this);
@@ -895,7 +896,21 @@ public final class MotionActivity extends Activity
             toolBtns[tool] = tb;
             line.addView(tb, new LinearLayout.LayoutParams(0, -1, 1));
         }
-        return sv;
+        if (!desk) return sv;
+        // en el PC, al pie y sin llamar la atención: la versión del programa
+        LinearLayout all = new LinearLayout(this);
+        all.setOrientation(LinearLayout.VERTICAL);
+        Ui.panel(all, Ui.orange(this));
+        sv.setBackground(null);
+        all.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        TextView ver = Ui.label(this, "v" + Updater.installed(this), 10, Ui.TOOL_INK);
+        ver.setAlpha(0.6f);
+        ver.setGravity(Gravity.CENTER);
+        ver.setSingleLine(true);
+        ver.setContentDescription("Versión de DUAL Motion");
+        ver.setOnClickListener(v -> about());
+        all.addView(ver, new LinearLayout.LayoutParams(-1, dp(24)));
+        return all;
     }
 
     /** Cubo de pintura: cerrar huecos (como en Flash). */
@@ -1182,6 +1197,13 @@ public final class MotionActivity extends Activity
 
     private void gap(LinearLayout parent) { parent.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1)); }
 
+    /** Línea que separa dos secciones del panel de propiedades. */
+    private void divider(LinearLayout col) {
+        View v = new View(this);
+        v.setBackgroundColor(Ui.FIELD_LINE);
+        col.addView(v, lpMargins(-1, Math.max(1, dp(1)), 0, dp(12), 0, dp(10)));
+    }
+
     private View buildProps() {
         ScrollView sv = new ScrollView(this);
         Ui.panel(sv, Ui.glass(this));
@@ -1241,8 +1263,8 @@ public final class MotionActivity extends Activity
         eraseBox = modeBox("Modo del borrador", Brush.ERASE_MODES, false);
         col.addView(eraseBox);
 
+        divider(col);
         widthLabel = Ui.label(this, "", 12, Ui.INK2);
-        widthLabel.setPadding(0, dp(8), 0, 0);
         col.addView(widthLabel);
         widthBar = new SeekBar(this);
         widthBar.setMax(39);
@@ -1259,8 +1281,8 @@ public final class MotionActivity extends Activity
         col.addView(widthBar);
         col.addView(buildWidthPresets());
 
+        divider(col);
         LinearLayout edit = new LinearLayout(this);
-        edit.setPadding(0, dp(8), 0, 0);
         addBtn(edit, "↶", "Deshacer", () -> request(op("undo")));
         addBtn(edit, "↷", "Rehacer", () -> request(op("redo")));
         addBtn(edit, "✕", "Borrar lo seleccionado", () -> cmd("delSel"));
@@ -1276,8 +1298,9 @@ public final class MotionActivity extends Activity
         col.addView(edit2);
 
         // ---- símbolo gráfico
+        divider(col);
         TextView symT = Ui.label(this, "Símbolo gráfico", 12, Ui.INK2);
-        symT.setPadding(0, dp(12), 0, dp(4));
+        symT.setPadding(0, 0, 0, dp(4));
         col.addView(symT);
         toSymBtn = Ui.sym(this, "◈  Convertir en símbolo", "Convierte lo seleccionado en un símbolo gráfico", () -> cmd("toSym"));
         toSymBtn.setTextSize(13);
@@ -1309,8 +1332,9 @@ public final class MotionActivity extends Activity
         buildFxBox(col);
 
         // ---- interpolación del clave actual
+        divider(col);
         TextView secT = Ui.label(this, "Interpolación", 12, Ui.INK2);
-        secT.setPadding(0, dp(12), 0, dp(4));
+        secT.setPadding(0, 0, 0, dp(4));
         col.addView(secT);
         tweenBtn = Ui.sym(this, "", "Crear o quitar la interpolación de movimiento", this::toggleTween);
         tweenBtn.setTextSize(13);
@@ -1358,64 +1382,129 @@ public final class MotionActivity extends Activity
     /** Efectos de lo elegido ({glow:{c,s,i}, shadow:{c,s,d,a}}), o null si no hay nada elegido. */
     private JSONObject selFx;
     private LinearLayout fxBox;
-    private TextView fxHint, glowBtn, shadBtn, glowSw, shadSw, glowSL, glowIL, shadSL, shadDL, shadAL;
+    private TextView fxHint, glowBtn, shadBtn, glowSw, shadSw;
+    private final java.util.List<FxRow> fxRows = new java.util.ArrayList<>();
 
     private void buildFxBox(LinearLayout col) {
+        divider(col);
         TextView t = Ui.label(this, "Efectos", 12, Ui.INK2);
-        t.setPadding(0, dp(12), 0, dp(4));
+        t.setPadding(0, 0, 0, dp(4));
         col.addView(t);
         fxHint = Ui.label(this, "Elige algo con la flecha para ponerle resplandor o sombra", 11, Ui.INK3);
         col.addView(fxHint);
         fxBox = new LinearLayout(this);
         fxBox.setOrientation(LinearLayout.VERTICAL);
-        // resplandor exterior
-        LinearLayout g = new LinearLayout(this);
-        g.setGravity(Gravity.CENTER_VERTICAL);
-        glowBtn = Ui.sym(this, "", "Resplandor exterior (como en Photoshop): un brillo difuso alrededor", () -> toggleFx(true));
-        glowBtn.setTextSize(12);
-        g.addView(glowBtn, new LinearLayout.LayoutParams(0, dp(36), 1));
-        glowSw = swatch(() -> fxColor(true));
-        g.addView(glowSw, lpMargins(dp(36), dp(36), dp(6), 0, 0, 0));
-        fxBox.addView(g);
-        glowSL = fxRow(fxBox, "Más chico", "Más grande", () -> fxStep("glow", "s", -2), () -> fxStep("glow", "s", 2));
-        glowIL = fxRow(fxBox, "Más suave", "Más fuerte", () -> fxStep("glow", "i", -0.25), () -> fxStep("glow", "i", 0.25));
-        // sombra paralela
-        LinearLayout h = new LinearLayout(this);
-        h.setGravity(Gravity.CENTER_VERTICAL);
-        h.setPadding(0, dp(8), 0, 0);
-        shadBtn = Ui.sym(this, "", "Sombra paralela (como en Photoshop): una sombra corrida y difusa", () -> toggleFx(false));
-        shadBtn.setTextSize(12);
-        h.addView(shadBtn, new LinearLayout.LayoutParams(0, dp(36), 1));
-        shadSw = swatch(() -> fxColor(false));
-        h.addView(shadSw, lpMargins(dp(36), dp(36), dp(6), 0, 0, 0));
-        fxBox.addView(h);
-        shadSL = fxRow(fxBox, "Más nítida", "Más difusa", () -> fxStep("shadow", "s", -2), () -> fxStep("shadow", "s", 2));
-        shadDL = fxRow(fxBox, "Más cerca", "Más lejos", () -> fxStep("shadow", "d", -2), () -> fxStep("shadow", "d", 2));
-        shadAL = fxRow(fxBox, "Girar la luz a la izquierda", "Girar la luz a la derecha",
-                () -> fxStep("shadow", "a", -15), () -> fxStep("shadow", "a", 15));
+        fxRows.clear();
+        LinearLayout g = fxSection(true, "Resplandor exterior (como en Photoshop): un brillo difuso alrededor");
+        fxRows.add(new FxRow(g, true, "s", "Tamaño ", "", 1, 80, 10, 1));
+        fxRows.add(new FxRow(g, true, "i", "Intensidad ", " %", 25, 300, 1, 100));
+        LinearLayout h = fxSection(false, "Sombra paralela (como en Photoshop): una sombra corrida y difusa");
+        fxRows.add(new FxRow(h, false, "s", "Desenfoque ", "", 0, 80, 6, 1));
+        fxRows.add(new FxRow(h, false, "d", "Distancia ", "", 0, 200, 8, 1));
+        fxRows.add(new FxRow(h, false, "a", "Ángulo de la luz ", "°", 0, 359, 120, 1));
         TextView tip = Ui.label(this, "El color también lleva la opacidad. Para un brillo parejo en un dibujo de varias "
                 + "partes, conviértelo en símbolo y ponle el efecto al símbolo. Se interpolan.", 11, Ui.INK3);
-        tip.setPadding(0, dp(4), 0, 0);
+        tip.setPadding(0, dp(6), 0, 0);
         fxBox.addView(tip);
         col.addView(fxBox);
     }
+
+    /** Un efecto: encabezado con + / − (abrir o cerrar sus controles; se recuerda), nombre (prender o apagar) y color. */
+    private LinearLayout fxSection(final boolean glow, String hint) {
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Ui.CHIP);
+        bg.setCornerRadius(dp(Ui.R_BTN));
+        head.setBackground(bg);
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(4), dp(4), dp(4), dp(4));
+        final TextView sign = Ui.label(this, "", 18, Ui.INK);
+        sign.setGravity(Gravity.CENTER);
+        sign.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        sign.setOnClickListener(v -> openFx(glow, body.getVisibility() != View.VISIBLE));
+        head.addView(sign, new LinearLayout.LayoutParams(dp(30), dp(40)));
+        TextView name = Ui.sym(this, "", hint, () -> toggleFx(glow));
+        name.setBackground(null);
+        name.setTextSize(12);
+        head.addView(name, new LinearLayout.LayoutParams(0, dp(40), 1));
+        TextView sw = swatch(() -> fxColor(glow));
+        sw.setContentDescription(glow ? "Color del resplandor" : "Color de la sombra");
+        head.addView(sw, lpMargins(dp(30), dp(30), dp(4), 0, dp(5), 0));
+        fxBox.addView(head, lpMargins(-1, -2, 0, glow ? 0 : dp(6), 0, 0));
+        fxBox.addView(body);
+        if (glow) { glowBtn = name; glowSw = sw; glowSign = sign; glowBody = body; }
+        else { shadBtn = name; shadSw = sw; shadSign = sign; shadBody = body; }
+        openFx(glow, prefs.getBoolean(glow ? "fxGlowOpen" : "fxShadOpen", false));
+        return body;
+    }
+
+    private TextView glowSign, shadSign;
+    private LinearLayout glowBody, shadBody;
+
+    private void openFx(boolean glow, boolean open) {
+        prefs.edit().putBoolean(glow ? "fxGlowOpen" : "fxShadOpen", open).apply();
+        (glow ? glowBody : shadBody).setVisibility(open ? View.VISIBLE : View.GONE);
+        TextView sign = glow ? glowSign : shadSign;
+        sign.setText(open ? "−" : "+");
+        sign.setContentDescription(open ? "Minimizar" : "Mostrar los controles");
+    }
+
+    /** Una medida de un efecto: su valor y un deslizador. El cambio se aplica al soltar (un solo ↶). */
+    private final class FxRow implements SeekBar.OnSeekBarChangeListener {
+        final boolean glow;
+        final String key, name, unit;
+        final double def, scale; // valor por defecto; el deslizador va en enteros: valor × scale
+        final TextView label;
+        final SeekBar bar;
+        private boolean moving;
+
+        FxRow(LinearLayout box, boolean glow, String key, String name, String unit, int min, int max, double def, double scale) {
+            this.glow = glow; this.key = key; this.name = name; this.unit = unit; this.def = def; this.scale = scale;
+            label = Ui.label(MotionActivity.this, "", 12, Ui.INK2);
+            label.setPadding(0, dp(4), 0, 0);
+            box.addView(label);
+            bar = new SeekBar(MotionActivity.this) {
+                // PC (View.onWheel): la rueda aquí desplaza el panel, no cambia el efecto al pasar por encima
+                protected boolean onWheel(float x, float y, float dy, boolean shift) { return false; }
+            };
+            bar.setMin(min);
+            bar.setMax(max);
+            bar.setContentDescription(name.trim());
+            bar.setOnSeekBarChangeListener(this);
+            box.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        void show(JSONObject part) {
+            if (moving) return;
+            bar.setProgress((int) Math.round(part.optDouble(key, def) * scale));
+            text();
+            label.setAlpha(part.optInt("c") != 0 ? 1f : 0.55f);
+        }
+
+        private void text() { label.setText(name + bar.getProgress() + unit); }
+
+        @Override public void onProgressChanged(SeekBar s, int v, boolean user) { if (user) text(); }
+        @Override public void onStartTrackingTouch(SeekBar s) { moving = true; }
+        @Override public void onStopTrackingTouch(SeekBar s) {
+            moving = false;
+            JSONObject p = fxPart(glow);
+            try {
+                p.put(key, s.getProgress() / scale);
+                if (p.optInt("c") == 0) p.put("c", fxLast(glow)); // mover un control prende el efecto
+            } catch (JSONException ignored) { }
+            applyFx();
+        }
+    }
+
+    /** El último color usado (resplandor amarillo claro y sombra negra al 75 %, como Photoshop). */
+    private int fxLast(boolean glow) { return prefs.getInt(glow ? "fxGlowC" : "fxShadC", glow ? 0xBFFFFF8C : 0xBF000000); }
 
     private TextView swatch(Runnable r) {
         TextView v = new TextView(this);
         v.setOnClickListener(x -> r.run());
         return v;
-    }
-
-    private TextView fxRow(LinearLayout box, String minus, String plus, Runnable dec, Runnable inc) {
-        LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, dp(4), 0, 0);
-        TextView l = Ui.label(this, "", 12, Ui.INK2);
-        r.addView(l, new LinearLayout.LayoutParams(0, -2, 1));
-        addBtn(r, "−", minus, dec);
-        addBtn(r, "+", plus, inc);
-        box.addView(r);
-        return l;
     }
 
     private JSONObject fxPart(boolean glow) {
@@ -1425,13 +1514,13 @@ public final class MotionActivity extends Activity
         return p;
     }
 
-    /** Prender o apagar: al prender usa el último color (resplandor amarillo claro y sombra negra al 75 %, como Photoshop). */
+    /** Prender o apagar: al prender usa el último color y muestra sus controles. */
     private void toggleFx(boolean glow) {
         if (selN == 0) { Ui.toast(this, "Elige algo con la flecha"); return; }
         JSONObject p = fxPart(glow);
         try {
             if (p.optInt("c") != 0) p.put("c", 0);
-            else p.put("c", prefs.getInt(glow ? "fxGlowC" : "fxShadC", glow ? 0xBFFFFF8C : 0xBF000000));
+            else { p.put("c", fxLast(glow)); openFx(glow, true); }
         } catch (JSONException ignored) { }
         applyFx();
     }
@@ -1439,21 +1528,13 @@ public final class MotionActivity extends Activity
     private void fxColor(final boolean glow) {
         if (selN == 0) { Ui.toast(this, "Elige algo con la flecha"); return; }
         int cur = fxPart(glow).optInt("c");
-        if (cur == 0) cur = prefs.getInt(glow ? "fxGlowC" : "fxShadC", glow ? 0xBFFFFF8C : 0xBF000000);
+        if (cur == 0) cur = fxLast(glow);
         openMixer(cur, glow ? "Color del resplandor" : "Color de la sombra", c -> {
             if ((c >>> 24) == 0) c |= 0xBF000000;
             prefs.edit().putInt(glow ? "fxGlowC" : "fxShadC", c).apply();
             try { fxPart(glow).put("c", c); } catch (JSONException ignored) { }
             applyFx();
         }, null);
-    }
-
-    private void fxStep(String part, String key, double d) {
-        if (selN == 0) { Ui.toast(this, "Elige algo con la flecha"); return; }
-        JSONObject p = fxPart("glow".equals(part));
-        double def = "glow".equals(part) ? ("s".equals(key) ? 10 : 1) : ("s".equals(key) ? 6 : "d".equals(key) ? 8 : 120);
-        try { p.put(key, p.optDouble(key, def) + d); } catch (JSONException ignored) { }
-        applyFx();
     }
 
     private void applyFx() {
@@ -1483,17 +1564,9 @@ public final class MotionActivity extends Activity
         glowBtn.setTextColor(gc != 0 ? Ui.ORANGE : Ui.INK);
         shadBtn.setText(hc != 0 ? "▰  Sombra paralela: sí" : "▰  Sombra paralela: no");
         shadBtn.setTextColor(hc != 0 ? Ui.ORANGE : Ui.INK);
-        paintSwatch(glowSw, gc != 0 ? gc : prefs.getInt("fxGlowC", 0xBFFFFF8C));
-        paintSwatch(shadSw, hc != 0 ? hc : prefs.getInt("fxShadC", 0xBF000000));
-        glowSL.setText("Tamaño " + Math.round(g.optDouble("s", 10)));
-        glowIL.setText("Intensidad " + Math.round(g.optDouble("i", 1) * 100) + " %");
-        shadSL.setText("Desenfoque " + Math.round(h.optDouble("s", 6)));
-        shadDL.setText("Distancia " + Math.round(h.optDouble("d", 8)));
-        shadAL.setText("Ángulo de la luz " + Math.round(h.optDouble("a", 120)) + "°");
-        float a = (gc != 0 ? 1f : 0.45f);
-        glowSL.setAlpha(a); glowIL.setAlpha(a);
-        float b = (hc != 0 ? 1f : 0.45f);
-        shadSL.setAlpha(b); shadDL.setAlpha(b); shadAL.setAlpha(b);
+        paintSwatch(glowSw, gc != 0 ? gc : fxLast(true));
+        paintSwatch(shadSw, hc != 0 ? hc : fxLast(false));
+        for (FxRow x : fxRows) x.show(x.glow ? g : h);
     }
 
     private void paintSwatch(TextView v, int c) {
@@ -1618,7 +1691,7 @@ public final class MotionActivity extends Activity
         root.addView(previewLayer, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private void openPreview() {
+    void openPreview() {
         previewLayer.setVisibility(View.VISIBLE);
         previewBar.setVisibility(View.VISIBLE);
         int at = st.rootFrame();
@@ -1755,7 +1828,7 @@ public final class MotionActivity extends Activity
         return o;
     }
 
-    private JSONObject op(String name, Object... kv) {
+    JSONObject op(String name, Object... kv) {
         JSONObject o = op(name);
         try { for (int i = 0; i + 1 < kv.length; i += 2) o.put((String) kv[i], kv[i + 1]); } catch (JSONException ignored) { }
         return o;
@@ -1765,7 +1838,7 @@ public final class MotionActivity extends Activity
     private static final java.util.Set<String> DOC_OPS = new java.util.HashSet<>(java.util.Arrays.asList(
             "undo", "redo", "new", "load", "fps", "sndAdd", "symName", "imgName", "sndName"));
 
-    private void request(JSONObject o) {
+    void request(JSONObject o) {
         if (st.inSymbol() && !o.has("sym") && !DOC_OPS.contains(o.optString("op")))
             try { o.put("sym", st.sym); } catch (JSONException ignored) { }
         if (isView() || isMesa()) {
@@ -1848,7 +1921,7 @@ public final class MotionActivity extends Activity
         stateChanged(null);
     }
 
-    private void frameOp(String name, boolean blank) {
+    void frameOp(String name, boolean blank) {
         JSONObject o = op(name, "l", st.layer, "f", st.frame);
         if (blank) try { o.put("blank", 1); } catch (JSONException ignored) { }
         request(o);
@@ -1857,7 +1930,7 @@ public final class MotionActivity extends Activity
     private void setFps(int v) { request(op("fps", "v", Math.max(1, Math.min(60, v)))); }
 
     /** Acciones sobre la selección, que vive en la mesa (extendido). */
-    private void cmd(String c) {
+    void cmd(String c) {
         if (c.startsWith("pick:")) { if (!isEdit() && !isMesa()) pickHere(c.substring(5)); return; }
         if ("library".equals(c)) { if (!isEdit() && !isMesa()) openLibrary(); return; }
         if ("rec".equals(c)) { if (!isEdit() && !isMesa()) recordVoice(); return; }
@@ -2083,6 +2156,8 @@ public final class MotionActivity extends Activity
 
     // ---------------------------------------------------------------- barra de notificaciones del PC
     private Notice.Bar noticeBar;
+    /** Arma la barra de menús del PC (Menus, en desktop/src); la pone DesktopMain. */
+    static java.util.function.Function<MotionActivity, View> deskMenu;
     /** Nombre del aparato conectado en modo dual (null si no lo ha dicho). */
     private String dualName;
     /** Hora de la última copia automática ("14:32"), o null. */
@@ -2125,8 +2200,8 @@ public final class MotionActivity extends Activity
         mesaSync.start();
     }
 
-    /** PC: ☰ › Traer un proyecto del teléfono. */
-    private void askPhoneProject() {
+    /** PC: Teléfono › Traer un proyecto. */
+    void askPhoneProject() {
         if (connected && !syncPeer) {
             send("moPickPrj");
             Ui.toast(this, "Elige el proyecto en el teléfono (se abrió su lista de archivos)");
@@ -2449,7 +2524,7 @@ public final class MotionActivity extends Activity
     }
 
     // ================================================================ imagen (siempre se elige en el principal)
-    private void addImage() {
+    void addImage() {
         if (pickOnPrincipal("image")) return;
         if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
         Files.pickImage(this); // la capa se revisa al ponerla (drawTarget): si no sirve, se usa otra
@@ -2659,7 +2734,7 @@ public final class MotionActivity extends Activity
     }
 
     // ================================================================ exportar video
-    private void exportVideo() {
+    void exportVideo() {
         if (android.os.Build.VERSION.SDK_INT < 29
                 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             keepStage = true;
@@ -2793,7 +2868,7 @@ public final class MotionActivity extends Activity
     private int pngFrame;
 
     /** Elegir tamaño y fondo, y guardar el fotograma f de la escena en Imágenes › DUAL Motion. */
-    private void exportPngDialog(final int f) {
+    void exportPngDialog(final int f) {
         pngFrame = f;
         if (android.os.Build.VERSION.SDK_INT < 29
                 && checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -3028,7 +3103,8 @@ public final class MotionActivity extends Activity
         }
         if (shown == 0) {
             String[] empty = {"Todavía no hay símbolos: selecciona un dibujo y conviértelo en símbolo (◈).",
-                    "Todavía no hay imágenes: impórtalas con 🖼.", "Todavía no hay sonidos: agrégalos con ☰ › Agregar sonido."};
+                    "Todavía no hay imágenes: impórtalas con 🖼.",
+                    "Todavía no hay sonidos: agrégalos con " + where("Archivo", desk ? "Importar › Sonido" : "Agregar sonido") + "."};
             TextView t = Ui.label(this, query.isEmpty() ? empty[tab] : "Nada con ese nombre.", 13, Ui.INK3);
             t.setPadding(dp(4), dp(16), dp(4), dp(16));
             list.addView(t);
@@ -3400,7 +3476,7 @@ public final class MotionActivity extends Activity
         return n == 1 ? "1 fotograma" : n + " fotogramas";
     }
 
-    private void copyFrames(int layer, int frame, int n) {
+    void copyFrames(int layer, int frame, int n) {
         JSONObject c = MDoc.copyFrames(lay(layer), frame, n);
         if (c == null) { Ui.toast(this, "Ahí no hay fotogramas para copiar"); return; }
         clip = c;
@@ -3429,7 +3505,7 @@ public final class MotionActivity extends Activity
                 }).show();
     }
 
-    private void pasteFrames(int layer, int frame) {
+    void pasteFrames(int layer, int frame) {
         if (clip == null) { Ui.toast(this, "Primero copia fotogramas"); return; }
         MDoc.Layer L = lay(layer);
         if (L == null || L.audio) { Ui.toast(this, "Elige una capa de dibujo"); return; }
@@ -3614,12 +3690,11 @@ public final class MotionActivity extends Activity
                 "Guardar solo en el archivo .dmo: " + (autoFile() ? "sí ✓" : "no"),
                 "Escenas de la película…", "Exportar este fotograma como imagen (PNG)…",
                 "Biblioteca (símbolos, imágenes y sonidos)…", "Grabar voz…", "Enviar al PC / sincronizar…",
-                "Recuperar trabajo sin guardar…", "Traer un proyecto del teléfono…",
+                "Recuperar trabajo sin guardar…", "",
                 "Tema de la interfaz: " + Theme.NAMES[Theme.current] + "…"};
-        // en el PC no hay papel de teléfono ni mesa aparte que traer o dar permisos: esas opciones no se muestran
+        // el PC no pasa por aquí: tiene su barra de menús (Menus). 22 es solo del PC; 20 y 21 no van en el extendido
         final java.util.List<Integer> shown = new java.util.ArrayList<>();
-        for (int i = 0; i < items.length; i++) if (!(desk && (i == 5 || i == 7 || i == 13 || i == 20)) && !(i == 20 && isEdit())
-                && !(i == 22 && !desk) && !(i == 21 && isEdit())) shown.add(i);
+        for (int i = 0; i < items.length; i++) if (i != 22 && !(isEdit() && (i == 20 || i == 21))) shown.add(i);
         shown.add(shown.indexOf(4) + 1, shown.remove(shown.size() - 1)); // el tema, a la vista: después de Conexión
         String[] vis = new String[shown.size()];
         for (int i = 0; i < vis.length; i++) vis[i] = items[shown.get(i)];
@@ -3630,18 +3705,7 @@ public final class MotionActivity extends Activity
                         case 0: Files.save(this, false); break;
                         case 1: Files.save(this, true); break;
                         case 2: Files.open(this); break;
-                        case 3:
-                            new AlertDialog.Builder(this, Theme.dialog())
-                                    .setMessage("¿Empezar una película nueva? Lo que tienes abierto queda en "
-                                            + "☰ › Recuperar trabajo sin guardar (y lo guardado en archivos .dmo no se toca).")
-                                    .setPositiveButton("Nuevo", (a, b) -> {
-                                        saveFileNow(true); // lo último, a su archivo
-                                        Files.backupNow(this, "nuevo"); // queda en ☰ › Recuperar trabajo
-                                        prefs.edit().remove("docUri").remove("docName").apply();
-                                        sceneReq(sa("newMovie"));
-                                    })
-                                    .setNegativeButton("Cancelar", null).show();
-                            break;
+                        case 3: newDocument(); break;
                         case 4: connectionDialog(); break;
                         case 5:
                             prefs.edit().remove("role").apply();
@@ -3657,32 +3721,52 @@ public final class MotionActivity extends Activity
                         case 11: about(); break;
                         case 12: addImage(); break;
                         case 13: if (isView()) bringStage(); else Ui.toast(this, "Se usa desde el principal"); break;
-                        case 14: {
-                            boolean on = !prefs.getBoolean("scrub", true);
-                            prefs.edit().putBoolean("scrub", on).apply();
-                            Ui.toast(this, on ? "Al mover la aguja vas a oír el sonido" : "La aguja se mueve en silencio");
-                            break;
-                        }
+                        case 14: toggleScrub(); break;
+                        case 15: toggleAutoFile(); break;
                         case 16: openScenes(); break;
                         case 17: exportPngDialog(st.rootFrame()); break;
                         case 18: openLibrary(); break;
                         case 19: recordVoice(); break;
                         case 20: new PcSync.Phone(this).start(); break;
                         case 21: Files.recoverDialog(this); break;
-                        case 22: askPhoneProject(); break;
                         case 23: themeMenu(); break;
-                        case 15: {
-                            boolean on = !autoFile();
-                            prefs.edit().putBoolean("autoFile", on).apply();
-                            if (on && prefs.getString("docUri", null) == null)
-                                Ui.toast(this, "Guárdalo una vez (☰ › Guardar como…) y desde ahí se guarda solo");
-                            else Ui.toast(this, on ? "Cada cambio se guarda solo en el archivo" : "El archivo se guarda solo cuando tú lo pides");
-                            if (on) markFileDirty();
-                            break;
-                        }
                     }
                 }).show();
     }
+
+    /** Dónde está una opción, para los textos: en el PC, en la barra de menús (Menus); en el teléfono, en el ☰. */
+    static String where(String menu, String item) { return (desk ? menu : "☰") + " › " + item; }
+
+    void newDocument() {
+        new AlertDialog.Builder(this, Theme.dialog())
+                .setMessage("¿Empezar una película nueva? Lo que tienes abierto queda en "
+                        + where("Archivo", "Recuperar trabajo sin guardar") + " (y lo guardado en archivos .dmo no se toca).")
+                .setPositiveButton("Nuevo", (a, b) -> {
+                    saveFileNow(true); // lo último, a su archivo
+                    Files.backupNow(this, "nuevo"); // queda en Recuperar trabajo
+                    prefs.edit().remove("docUri").remove("docName").apply();
+                    sceneReq(sa("newMovie"));
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    void toggleScrub() {
+        boolean on = !prefs.getBoolean("scrub", true);
+        prefs.edit().putBoolean("scrub", on).apply();
+        Ui.toast(this, on ? "Al mover la aguja vas a oír el sonido" : "La aguja se mueve en silencio");
+    }
+
+    void toggleAutoFile() {
+        boolean on = !autoFile();
+        prefs.edit().putBoolean("autoFile", on).apply();
+        if (on && prefs.getString("docUri", null) == null)
+            Ui.toast(this, "Guárdalo una vez (" + where("Archivo", "Guardar como…") + ") y desde ahí se guarda solo");
+        else Ui.toast(this, on ? "Cada cambio se guarda solo en el archivo" : "El archivo se guarda solo cuando tú lo pides");
+        if (on) markFileDirty();
+    }
+
+    /** ¿Hay formas elegidas en la mesa? */
+    boolean hasSel() { return selN > 0; }
 
     // ================================================================ cerrar
     private AlertDialog quitDlg;
@@ -3723,7 +3807,7 @@ public final class MotionActivity extends Activity
         else if (q) reopen = false;
     }
 
-    private void askQuit() {
+    void askQuit() {
         if (desk) { askQuitDesk(); return; }
         new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Cerrar DUAL Motion")
@@ -3745,7 +3829,7 @@ public final class MotionActivity extends Activity
         finishAndRemoveTask();
     }
 
-    private void about() {
+    void about() {
         String v = "?";
         try { v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
         new AlertDialog.Builder(this, Theme.dialog())
@@ -3760,7 +3844,7 @@ public final class MotionActivity extends Activity
 
     private String roleName() { return isView() ? "Principal" : isEdit() ? "Extendido" : "Un solo teléfono"; }
 
-    private void connectionDialog() {
+    void connectionDialog() {
         if (isSolo() && !desk) { Ui.toast(this, "Modo un solo teléfono: no usa conexión"); return; }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -3774,7 +3858,7 @@ public final class MotionActivity extends Activity
         box.addView(Ui.label(this, txt, 15, Ui.INK));
         final EditText ip = new EditText(this);
         if (isView() || isMesa()) {
-            TextView h = Ui.label(this, isMesa() ? "\nSi no encuentra el PC solo, escribe la IP que muestra DUAL Motion en el PC (☰ › Conexión):"
+            TextView h = Ui.label(this, isMesa() ? "\nSi no encuentra el PC solo, escribe la IP que muestra DUAL Motion en el PC (menú Teléfono › Conexión):"
                     : "\nSi no se encuentran solos, escribe la IP del extendido:", 13, Ui.INK2);
             box.addView(h);
             ip.setHint("192.168.0.10");
@@ -5265,9 +5349,9 @@ public final class MotionActivity extends Activity
     // ---------------------------------------------------------------- abrir un .dmo con escenas
     /** Lo abierto desde un archivo: la película entera (sus escenas ya quedaron en una carpeta aparte). */
     void loadOpened(Files.Opened o) {
-        if (unsaved() && hasContent()) Notice.flash("Lo que tenías abierto quedó en ☰ › Recuperar trabajo sin guardar");
+        if (unsaved() && hasContent()) Notice.flash("Lo que tenías abierto quedó en " + where("Archivo", "Recuperar trabajo sin guardar"));
         saveFileNow(true); // los últimos cambios, a su archivo
-        Files.backupNow(this, "abrir"); // lo que estaba abierto no se pierde (☰ › Recuperar trabajo)
+        Files.backupNow(this, "abrir"); // lo que estaba abierto no se pierde (Recuperar trabajo)
         JSONObject idx = o.movie;
         if (idx == null) { // archivo de antes (una sola escena)
             try {
@@ -5500,7 +5584,7 @@ public final class MotionActivity extends Activity
 
     long fileSeq() { return fileSeq; }
 
-    private boolean autoFile() { return prefs.getBoolean("autoFile", true); }
+    boolean autoFile() { return prefs.getBoolean("autoFile", true); }
 
     private void markFileDirty() {
         if (isEdit()) return;

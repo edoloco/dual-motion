@@ -87,6 +87,8 @@ public class Activity extends Context {
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(e -> {
             if (frame == null || !frame.isActive()) return false;
             if (e.getID() != java.awt.event.KeyEvent.KEY_PRESSED && e.getID() != java.awt.event.KeyEvent.KEY_RELEASED) return false;
+            // con un menú abierto, las flechas, Enter y Esc son del menú
+            if (javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length > 0) return false;
             int code = KeyEvent.fromAwt(e.getKeyCode());
             if (code == KeyEvent.KEYCODE_UNKNOWN) return false;
             boolean typing = getCurrentFocus() instanceof android.widget.EditText;
