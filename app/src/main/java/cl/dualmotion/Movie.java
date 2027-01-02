@@ -68,6 +68,23 @@ final class Movie {
      *  desde el comienzo de la película). */
     JSONArray tracks = new JSONArray();
 
+    /** La escena que salió de unir otras (ver Join) y el orden que tenía la película antes, para volver atrás. */
+    String joined;
+    JSONArray before = new JSONArray();
+
+    boolean isJoined() { return joined != null && scene(joined) != null && order.contains(joined); }
+
+    /** La película vuelve a las escenas separadas (la unida queda entre las disponibles). */
+    void unjoin() {
+        ArrayList<String> o = new ArrayList<>();
+        for (int i = 0; i < before.length(); i++) if (scene(before.optString(i)) != null) o.add(before.optString(i));
+        joined = null;
+        before = new JSONArray();
+        if (o.isEmpty()) return;
+        order.clear();
+        order.addAll(o);
+    }
+
     Scene scene(String id) {
         for (Scene s : scenes) if (s.id.equals(id)) return s;
         return null;
@@ -105,6 +122,7 @@ final class Movie {
             o.put("scenes", a);
             o.put("order", new JSONArray(order));
             o.put("tracks", tracks);
+            if (joined != null) { o.put("joined", joined); o.put("before", before); }
         } catch (JSONException ignored) { }
         return o;
     }
@@ -126,6 +144,10 @@ final class Movie {
         }
         JSONArray t = o.optJSONArray("tracks");
         if (t != null) m.tracks = t;
+        if (o.has("joined")) {
+            m.joined = o.optString("joined");
+            if (o.optJSONArray("before") != null) m.before = o.optJSONArray("before");
+        }
         if (m.scene(m.cur) == null && !m.scenes.isEmpty()) m.cur = m.scenes.get(0).id;
         return m;
     }

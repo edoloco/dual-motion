@@ -244,6 +244,16 @@ en los dos teléfonos.
   principal las escenas disponibles (`buildScenesTop`, más ver/exportar); en el extendido la línea de tiempo de
   la película y las pistas (`buildScenesBottom`; "Ver película" manda `moCmd playMovie` al principal). En
   solo, todo junto.
+- Ver la película (`movieTick`): el reloj y el sonido esperan (`mHold`) a que la escena esté abierta; la que no se puede
+  abrir se salta diciendo cuál y por qué (`movieBad`), y si no se puede ninguna, avisa y cierra. Antes el reloj seguía y
+  quedaba todo en negro. ❚❚ / espacio = pausa (`pauseMovie`). En el PC, si caben en `Movie.budget()`, quedan todas abiertas.
+- Unir escenas (Escenas › Unir en una línea de tiempo…; acción `join`, `joinScenesOwner` + `Join`, Java puro): arma una
+  escena NUEVA con las de `Movie.order` una tras otra y la película pasa a ser esa. **Las originales no se tocan**: quedan en
+  la lista y `unjoin` ("Volver a las escenas separadas") repone el orden (`Movie.joined`, `Movie.before`). Capas de igual
+  nombre y en el mismo orden comparten fila (subsecuencia común más larga). Con fps distintos queda la mayor: se reparten
+  los claves y los símbolos animados pasan a una copia "(12 fps)". Todo se arma en el hilo de disco; si algo falla, nada cambia.
+- Una escena con el archivo dañado no se abre (`loadSceneDoc` devuelve false): abrirla vacía la sobrescribía.
+- Prueba de lo anterior: paso `pelicula` de `desktop/test/run.sh` (compara la unida con las originales píxel a píxel).
 - Reordenar escenas: en las tarjetas (arriba) y en la línea de tiempo de la película (abajo), mantener ~0,4 s
   vibra (`buzz`, permiso VIBRATE) y la tarjeta sigue al dedo; al soltar va al lugar de la más cercana
   (`dragToReorder`; acciones `sceneSort` para las disponibles y `order` para la película). Toque corto =

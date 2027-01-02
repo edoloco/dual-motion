@@ -353,7 +353,7 @@ public final class MotionActivity extends Activity
                 case android.view.KeyEvent.KEYCODE_ENTER:
                 case android.view.KeyEvent.KEYCODE_NUMPAD_ENTER:
                 case android.view.KeyEvent.KEYCODE_SPACE:
-                    if (previewOpen()) { if (playing) pausePreview(); else resumePreview(); } else playHere();
+                    if (movieMode) pauseMovie(); else if (previewOpen()) { if (playing) pausePreview(); else resumePreview(); } else playHere();
                     return true;
                 case android.view.KeyEvent.KEYCODE_COMMA:
                     if (!isEdit()) { select(st.layer, Math.max(0, st.frame - 1)); return true; }
@@ -1706,7 +1706,7 @@ public final class MotionActivity extends Activity
         Ui.panel(bar, Ui.glass(this));
         addBtn(bar, "✕", "Cerrar la vista previa", this::closePreview);
         previewPlay = addBtn(bar, "❚❚", "Reproducir / pausar", () -> {
-            if (movieMode) { stopMovie(); return; }
+            if (movieMode) { pauseMovie(); return; }
             if (playing) pausePreview(); else resumePreview();
         });
         previewLoop = addBtn(bar, "⟲", "Repetir", () -> { loop = !loop; refreshPreviewBar(); });
@@ -1757,12 +1757,13 @@ public final class MotionActivity extends Activity
         if (previewPlay == null) return;
         previewLoop.setTextColor(loop ? Ui.LINK : Ui.OFF);
         if (movieMode && playMovie != null) {
-            previewPlay.setText("■");
+            previewPlay.setText(mPaused ? "▶" : "❚❚");
             long ms = movieMs();
             int i = movieIndex(ms);
             Movie.Scene s = playMovie.scene(playMovie.order.get(i));
-            previewInfo.setText("Película · " + (i + 1) + "/" + playMovie.order.size() + " " + (s == null ? "" : s.name)
-                    + "  ·  " + clock(ms) + " / " + clock(mStarts[mStarts.length - 1]));
+            String t = "Película · " + (i + 1) + "/" + playMovie.order.size() + " " + (s == null ? "" : s.name)
+                    + "  ·  " + clock(ms) + " / " + clock(mStarts[mStarts.length - 1]);
+            if (!t.contentEquals(previewInfo.getText())) previewInfo.setText(t);
             return;
         }
         previewPlay.setText(playing ? "❚❚" : "▶");
@@ -4405,6 +4406,7 @@ public final class MotionActivity extends Activity
     /** Lo que pide el administrador (aquí, o desde el principal). */
     private void sceneAction(JSONObject a) {
         if (a == null) return;
+        if (joining && !"thumbs".equals(a.optString("a"))) { msg("Espera un momento: se están uniendo las escenas"); return; }
         String id = a.optString("id");
         try {
             switch (a.optString("a")) {
@@ -4412,6 +4414,8 @@ public final class MotionActivity extends Activity
                 case "new": newSceneOwner(); return;
                 case "dup": dupSceneOwner(id); break;
                 case "del": delSceneOwner(id); break;
+                case "join": joinScenesOwner(); return;
+                case "unjoin": movie.unjoin(); break;
                 case "rename": {
                     Movie.Scene s = movie.scene(id);
                     String n = a.optString("name").trim();
@@ -4492,7 +4496,10 @@ public final class MotionActivity extends Activity
             makeThumb();
             journalN = Math.max(journalN, 1);
             snapshot(true);
-            loadSceneDoc(id);
+            if (!loadSceneDoc(id)) { // si se abriera vacía, el guardado automático taparía lo que quede de ella
+                msg("No se abrió \"" + to.name + "\": su archivo está dañado o no alcanza la memoria. No se tocó.");
+                return;
+            }
         }
         st.sym = ""; st.psym = ""; st.outer.clear(); st.layer = 0; st.frame = 0;
         if (stage != null) stage.clearSel();
@@ -4507,18 +4514,18 @@ public final class MotionActivity extends Activity
     }
 
     /** Abre el archivo de una escena en doc. Símbolos, sonidos e imágenes son de toda la película: pasan. */
-    private void loadSceneDoc(String id) {
+    private boolean loadSceneDoc(String id) {
         ArrayList<MDoc.Symbol> ys = new ArrayList<>(doc.symbols);
         ArrayList<MDoc.Sound> ss = new ArrayList<>(doc.sounds);
         ArrayList<MDoc.Image> is = new ArrayList<>(doc.images);
         int w = doc.w, h = doc.h, fps = doc.fps;
-        movie.cur = id;
         File f = Movie.sceneFile(this, id);
         boolean ok = false;
         if (f.isFile()) try (java.io.Reader r = new java.io.InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) {
             jgen = Math.max(jgen, doc.loadStream(r).optInt("_jgen", 0));
             ok = true;
-        } catch (Throwable ignored) { }
+        } catch (Throwable e) { return false; } // loadStream lee todo antes de cambiar doc: sigue la de antes
+        movie.cur = id;
         if (!ok) { // escena nueva (o perdida): vacía, del mismo tamaño
             doc.apply(op("new"));
             doc.w = w; doc.h = h; doc.fps = fps;
@@ -4531,6 +4538,7 @@ public final class MotionActivity extends Activity
         for (MDoc.Sound s : ss) if (doc.sound(s.id) == null) doc.sounds.add(s);
         for (MDoc.Image m : is) if (doc.image(m.id) == null) doc.images.add(m);
         doc.version++;
+        return true;
     }
 
     private void sendFull() {
@@ -4597,7 +4605,9 @@ public final class MotionActivity extends Activity
             int i = movie.scenes.indexOf(movie.scene(id));
             String other = movie.scenes.get(i + 1 < movie.scenes.size() ? i + 1 : i - 1).id;
             openSceneOwner(other);
+            if (id.equals(movie.cur)) return; // la otra no se pudo abrir
         }
+        if (id.equals(movie.joined)) movie.unjoin(); // sin la unida, la película vuelve a las separadas
         movie.scenes.remove(movie.scene(id));
         movie.order.remove(id);
         thumbs.remove(id);
@@ -4645,6 +4655,92 @@ public final class MotionActivity extends Activity
         saveIndexSoon();
         sendProj();
         msg("Listo: desde el fotograma " + (f + 1) + " ahora es \"" + s.name + "\"");
+    }
+
+    private boolean joining;
+
+    /**
+     * Unir las escenas de la película en una sola línea de tiempo: se arma una escena NUEVA (Join) y la película pasa
+     * a ser esa. Las originales no se tocan (solo se leen sus archivos) y quedan en la lista; movie.before guarda el
+     * orden para volver. Si algo falla antes de terminar, no cambia nada.
+     */
+    private void joinScenesOwner() {
+        final ArrayList<String> ids = new ArrayList<>(movie.order);
+        if (ids.size() < 2) { msg("Para unir hacen falta al menos dos escenas en la película"); return; }
+        if (playing) stopPlay(false);
+        journalN = Math.max(journalN, 1);
+        snapshot(false); // lo último de la escena abierta, a su archivo
+        final int gen = jgen;
+        long all = 0;
+        int fps = 1;
+        for (String x : ids) { all += movie.scene(x).weight; fps = Math.max(fps, movie.scene(x).fps); }
+        if (all > Movie.budget()) {
+            msg("Unidas pesan demasiado para " + (desk ? "la memoria de este equipo" : "este teléfono: hazlo en el PC"));
+            return;
+        }
+        joining = true;
+        final Movie mv = movie;
+        final String cur = movie.cur, nid = movie.newId(), name = freeName("Película completa");
+        final ArrayList<String> names = new ArrayList<>();
+        for (String x : ids) names.add(movie.scene(x).name);
+        final int vel = fps;
+        final AlertDialog wait = isEdit() ? null : new AlertDialog.Builder(this, Theme.dialog()).setTitle("Uniendo las escenas…")
+                .setMessage("Un momento. Tus escenas originales no se tocan.").setCancelable(false).show();
+        disk.execute(() -> { // en la fila del disco: después de la foto que se acaba de pedir
+            MDoc made = null;
+            String err = null, at = null;
+            try {
+                MDoc live = new MDoc(); // la abierta tiene la versión más nueva de los símbolos: va primero
+                at = mv.scene(cur).name;
+                if (readScene(live, cur) != gen) throw new java.io.IOException("no se pudo guardar");
+                Join j = new Join(name, live.w, live.h, vel);
+                j.library(live);
+                for (int i = 0; i < ids.size(); i++) {
+                    at = names.get(i);
+                    MDoc d = live;
+                    if (!ids.get(i).equals(cur)) { d = new MDoc(); readScene(d, ids.get(i)); }
+                    if (d.w != live.w || d.h != live.h) throw new java.io.IOException("tiene otro tamaño de escenario");
+                    j.add(d);
+                }
+                at = null;
+                made = j.done();
+                if (!writeAutosave(DocIO.capture(made, null), Movie.sceneFile(this, nid))) err = "no se pudo guardar (¿disco lleno?)";
+            } catch (OutOfMemoryError e) { err = "no alcanza la memoria"; }
+            catch (java.io.FileNotFoundException e) { err = "no está su archivo"; }
+            catch (Throwable e) { err = e instanceof java.io.IOException && e.getMessage() != null ? e.getMessage() : "su archivo está dañado"; }
+            final MDoc nd = made;
+            final String why = err == null ? null : "No se unieron las escenas: " + (at == null ? "" : "\"" + at + "\" ") + err + ". No cambió nada.";
+            ui.post(() -> {
+                joining = false;
+                if (wait != null) try { wait.dismiss(); } catch (Exception ignored) { }
+                if (why != null || movie != mv) {
+                    //noinspection ResultOfMethodCallIgnored
+                    Movie.sceneFile(this, nid).delete();
+                    if (why != null) msg(why);
+                    return;
+                }
+                Movie.Scene s = new Movie.Scene();
+                s.id = nid; s.name = name;
+                Movie.fill(s, nd);
+                movie.scenes.add(s);
+                movie.joined = nid;
+                movie.before = new org.json.JSONArray(ids);
+                movie.order.clear();
+                movie.order.add(nid);
+                saveThumb(nid, nd, 0);
+                openSceneOwner(nid);
+                saveIndexSoon();
+                markFileDirty();
+                msg("Listo: \"" + name + "\" tiene las " + ids.size() + " escenas en una sola línea de tiempo. Las originales siguen en Escenas");
+            });
+        });
+    }
+
+    /** Lee el archivo de una escena en d; devuelve el número de su foto. */
+    private int readScene(MDoc d, String id) throws Exception {
+        try (java.io.Reader r = new java.io.InputStreamReader(new FileInputStream(Movie.sceneFile(this, id)), StandardCharsets.UTF_8)) {
+            return d.loadStream(r).optInt("_jgen", 0);
+        }
     }
 
     /** Película abierta desde un archivo (los archivos de escena ya están en su carpeta). */
@@ -4885,7 +4981,7 @@ public final class MotionActivity extends Activity
             ScrollView sv = new ScrollView(this);
             scenesBody = new LinearLayout(this);
             scenesBody.setOrientation(LinearLayout.VERTICAL);
-            scenesBody.setPadding(dp(14), dp(10), dp(14), dp(24));
+            scenesBody.setPadding(dp(20), dp(16), dp(20), dp(28));
             scenesBody.setClipChildren(false);
             sv.addView(scenesBody);
             scenesLayer.addView(sv, new FrameLayout.LayoutParams(-1, -1));
@@ -4934,39 +5030,79 @@ public final class MotionActivity extends Activity
         if (!scenesOpen()) return;
         LinearLayout b = scenesBody;
         b.removeAllViews();
-        // encabezado
+        // encabezado: título y resumen, acciones y cerrar
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.label(this, showScenesTop() ? "🎬  Escenas de la película" : "🎞  Línea de tiempo de la película", 18, Ui.INK);
+        LinearLayout tt = new LinearLayout(this);
+        tt.setOrientation(LinearLayout.VERTICAL);
+        TextView title = Ui.label(this, showScenesTop() ? "Escenas" : "Línea de tiempo de la película", 21, Ui.INK);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(new Ui.AeroClose(this, this::closeScenes), lpMargins(dp(34), dp(34), dp(8), 0, 0, 0));
-        b.addView(head);
-        // botones de la película
+        tt.addView(title);
+        int n = movie.order.size();
+        tt.addView(Ui.label(this, (n == 1 ? "1 escena" : n + " escenas") + " en la película  ·  " + clock(movie.totalMs()), 13, Ui.INK3));
+        head.addView(tt, new LinearLayout.LayoutParams(0, -2, 1));
+        // ver y exportar: en el principal (la vista previa va a pantalla completa arriba)
         LinearLayout acts = new LinearLayout(this);
-        acts.setPadding(0, dp(8), 0, dp(4));
-        if (!isEdit()) { // ver y exportar: en el principal (la vista previa va a pantalla completa arriba)
-            acts.addView(pill("▶  Ver película", Ui.GREEN, this::playMovie), lpMargins(-2, dp(40), 0, 0, dp(8), 0));
-            acts.addView(pill("⤓  Exportar video", Ui.BLUE, () -> { closeScenes(); exportVideo(); }), lpMargins(-2, dp(40), 0, 0, dp(8), 0));
-        } else acts.addView(pill("▶  Ver película (arriba)", Ui.GREEN, () -> send("moCmd", "c", "playMovie")),
-                lpMargins(-2, dp(40), 0, 0, dp(8), 0));
-        TextView tot = Ui.label(this, "Duración " + clock(movie.totalMs()), 13, Ui.INK2);
-        tot.setGravity(Gravity.CENTER_VERTICAL);
-        acts.addView(tot, new LinearLayout.LayoutParams(-2, dp(40)));
-        b.addView(acts);
+        if (!isEdit()) {
+            acts.addView(action("▶  Ver película", true, this::playMovie), lpMargins(-2, dp(38), 0, 0, dp(8), 0));
+            acts.addView(action("Exportar video", false, () -> { closeScenes(); exportVideo(); }), lpMargins(-2, dp(38), 0, 0, dp(8), 0));
+            if (movie.isJoined()) acts.addView(action("Volver a las escenas separadas", false, this::askUnjoin), lpMargins(-2, dp(38), 0, 0, dp(8), 0));
+            else if (n > 1) acts.addView(action("Unir en una línea de tiempo…", false, this::askJoin), lpMargins(-2, dp(38), 0, 0, dp(8), 0));
+        } else acts.addView(action("▶  Ver película (arriba)", true, () -> send("moCmd", "c", "playMovie")), lpMargins(-2, dp(38), 0, 0, dp(8), 0));
+        boolean wide = getResources().getDisplayMetrics().widthPixels >= dp(900);
+        if (wide) head.addView(acts);
+        head.addView(Ui.sym(this, "✕", "Cerrar", this::closeScenes), lpMargins(dp(38), dp(38), dp(4), 0, 0, 0));
+        b.addView(head);
+        if (!wide) {
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.addView(acts);
+            b.addView(hs, lpMargins(-1, -2, 0, dp(10), 0, 0));
+        }
+        View line = new View(this);
+        line.setBackgroundColor(Ui.HAIR);
+        b.addView(line, lpMargins(-1, Math.max(1, dp(1)), 0, dp(12), 0, 0));
         if (showScenesTop()) buildScenesTop(b);
         if (showScenesBottom()) buildScenesBottom(b);
         else b.addView(section("Línea de tiempo de la película", "Está abajo, en el extendido: ahí se ordenan las escenas "
                 + "y se ponen las pistas de música"));
     }
 
+    private void askJoin() {
+        int fps = 0, frames = 0;
+        boolean mix = false;
+        for (String id : movie.order) {
+            Movie.Scene s = movie.scene(id);
+            if (fps != 0 && s.fps != fps) mix = true;
+            fps = Math.max(fps, s.fps);
+        }
+        for (String id : movie.order) frames += Math.round(movie.scene(id).frames * fps / (float) movie.scene(id).fps);
+        new AlertDialog.Builder(this, Theme.dialog())
+                .setTitle("Unir en una sola línea de tiempo")
+                .setMessage("Se crea una escena nueva con las " + movie.order.size() + " escenas de la película, una tras otra ("
+                        + frames + " fotogramas), y la película pasa a ser esa.\n\nTus escenas originales no se tocan: quedan en la "
+                        + "lista y puedes volver a ellas cuando quieras. Lo que cambies después en una no pasa a la otra."
+                        + (mix ? "\n\nVan a distinta velocidad: todo queda a " + fps + " fps y cada escena dura lo mismo que ahora." : ""))
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Unir", (d, w) -> sceneReq(sa("join"))).show();
+    }
+
+    private void askUnjoin() {
+        Movie.Scene s = movie.scene(movie.joined);
+        new AlertDialog.Builder(this, Theme.dialog())
+                .setTitle("Volver a las escenas separadas")
+                .setMessage("La película vuelve a usar las escenas originales, en el orden que tenían. \"" + s.name
+                        + "\" queda en la lista, fuera de la película, con lo que le hayas cambiado.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Volver", (d, w) -> sceneReq(sa("unjoin"))).show();
+    }
+
     private void buildScenesTop(LinearLayout b) {
         // ---- escenas disponibles
-        b.addView(section("Escenas disponibles", "Toca una para editarla · mantén presionado para renombrar, duplicar o "
-                + "sacarla de la película · la barra dice cuánto pesa en este teléfono"));
-        int width = getResources().getDisplayMetrics().widthPixels - dp(28);
-        int cols = Math.max(2, width / dp(176));
-        int cw = (width - dp(10) * (cols - 1)) / cols;
+        b.addView(section("Escenas disponibles", (desk ? "Clic" : "Toca") + " para editar  ·  ⋯ para más opciones  ·  mantén presionada "
+                + "una y arrástrala para ordenarlas"));
+        int width = getResources().getDisplayMetrics().widthPixels - dp(40);
+        int cols = Math.max(2, width / dp(212));
+        int cw = (width - dp(12) * (cols - 1)) / cols;
         LinearLayout row = null;
         int n = 0;
         java.util.List<View> cards = new ArrayList<>();
@@ -4981,15 +5117,15 @@ public final class MotionActivity extends Activity
             });
         cards.add(plusCard(cw));
         for (View v : cards) {
-            if (n % cols == 0) { row = new LinearLayout(this); row.setClipChildren(false); row.setPadding(0, 0, 0, dp(10)); b.addView(row); }
-            row.addView(v, lpMargins(cw, -2, n % cols == 0 ? 0 : dp(10), 0, 0, 0));
+            if (n % cols == 0) { row = new LinearLayout(this); row.setClipChildren(false); row.setPadding(0, 0, 0, dp(12)); b.addView(row); }
+            row.addView(v, lpMargins(cw, -2, n % cols == 0 ? 0 : dp(12), 0, 0, 0));
             n++;
         }
         // dividir la escena actual
         Movie.Scene cs = movie.current();
         if (cs != null) {
             final int f = st.frame;
-            TextView split = pill("✂  Dividir \"" + cs.name + "\" en el fotograma " + (f + 1), 0xFF6D4C41, () -> {
+            TextView split = action("✂  Dividir \"" + cs.name + "\" en el fotograma " + (f + 1), false, () -> {
                 if (f <= 0 || f >= doc.length()) { Ui.toast(this, "Pon el cabezal donde quieres dividir (no en el primer ni el último fotograma)"); return; }
                 new AlertDialog.Builder(this, Theme.dialog())
                         .setTitle("Dividir escena")
@@ -4998,25 +5134,25 @@ public final class MotionActivity extends Activity
                         .setNegativeButton("Cancelar", null)
                         .setPositiveButton("Dividir", (d, w) -> sceneReq(sa("split", "f", f))).show();
             });
-            b.addView(split, lpMargins(-2, dp(40), 0, dp(2), 0, dp(6)));
+            b.addView(split, lpMargins(-2, dp(36), 0, 0, 0, dp(4)));
         }
 
     }
 
     private void buildScenesBottom(LinearLayout b) {
         // ---- la película (orden)
-        b.addView(section("Línea de tiempo de la película", "Se reproducen en este orden · toca una para moverla o sacarla"));
+        b.addView(section("Línea de tiempo de la película", "Se reproducen en este orden  ·  " + (desk ? "clic en" : "toca")
+                + " una para moverla o sacarla"));
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         LinearLayout strip = new LinearLayout(this);
         strip.setGravity(Gravity.CENTER_VERTICAL);
-        strip.setPadding(0, dp(4), 0, dp(8));
+        strip.setPadding(0, 0, 0, dp(6));
         strip.setClipChildren(false);
         final java.util.List<View> chips = new ArrayList<>();
         for (int i = 0; i < movie.order.size(); i++) {
-            if (i > 0) strip.addView(Ui.label(this, "→", 18, Ui.OFF), lpMargins(-2, -2, dp(6), 0, dp(6), 0));
             View chip = orderChip(i);
             chips.add(chip);
-            strip.addView(chip, new LinearLayout.LayoutParams(dp(120), -2));
+            strip.addView(chip, lpMargins(dp(136), -2, i == 0 ? 0 : dp(4), 0, 0, 0));
         }
         for (int i = 0; i < chips.size(); i++)
             dragToReorder(chips.get(i), chips, i, (from, to) -> {
@@ -5024,21 +5160,21 @@ public final class MotionActivity extends Activity
                 o.add(to, o.remove(from));
                 sceneReq(sa("order", "ids", new org.json.JSONArray(o)));
             });
-        if (movie.order.isEmpty()) strip.addView(Ui.label(this, "Ninguna escena en la película: mantén presionada una y elige "
+        if (movie.order.isEmpty()) strip.addView(Ui.label(this, "Ninguna escena en la película: abre el ⋯ de una y elige "
                 + "\"Agregar a la película\"", 13, Ui.INK3));
         hs.addView(strip);
         b.addView(hs);
 
         // ---- pistas de música
-        b.addView(section("Pistas de música", "Suenan encima de las escenas, de principio a fin · arrastra un trozo para "
-                + "moverlo · tócalo para el volumen o quitarlo"));
+        b.addView(section("Pistas de música", "Suenan encima de las escenas, de principio a fin  ·  arrastra un trozo para "
+                + "moverlo  ·  " + (desk ? "clic" : "tócalo") + " para el volumen o quitarlo"));
         for (int t = 0; t < movie.tracks.length(); t++) b.addView(trackRow(t));
-        b.addView(pill("＋  Agregar música", Ui.FILL, () -> {
+        b.addView(action("♪  Agregar música", false, () -> {
             if (pickOnPrincipal("track")) return; // se elige arriba, en el principal
             if (isView() && !connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
             soundForTrack = true;
             Files.pickAudio(this);
-        }), lpMargins(-2, dp(40), 0, dp(6), 0, 0));
+        }), lpMargins(-2, dp(36), 0, dp(4), 0, 0));
     }
 
     interface Drop { void drop(int from, int to); }
@@ -5130,14 +5266,17 @@ public final class MotionActivity extends Activity
         } catch (Exception ignored) { }
     }
 
-    private TextView pill(String text, int color, Runnable r) {
-        TextView t = Ui.label(this, text, 14, 0xFFFFFFFF);
+    /** Botón de acción del administrador: main = el principal (relleno); los demás, con borde fino. */
+    private TextView action(String text, boolean main, Runnable r) {
+        TextView t = Ui.label(this, text, 13, main ? 0xFFFFFFFF : Ui.INK);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(14), 0, dp(14), 0);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setSingleLine(true);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(20));
+        g.setColor(main ? Ui.FILL : Ui.PAPER);
+        g.setCornerRadius(dp(Ui.R_BTN));
+        if (!main) g.setStroke(Math.max(1, dp(1)), Ui.HAIR);
         t.setBackground(g);
         t.setOnClickListener(v -> r.run());
         return t;
@@ -5146,7 +5285,7 @@ public final class MotionActivity extends Activity
     private View section(String title, String hint) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(0, dp(14), 0, dp(6));
+        l.setPadding(0, dp(16), 0, dp(8));
         TextView t = Ui.label(this, title, 15, Ui.INK);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         l.addView(t);
@@ -5162,84 +5301,111 @@ public final class MotionActivity extends Activity
     private GradientDrawable cardBg(boolean on) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(Ui.PAPER);
-        g.setCornerRadius(dp(12));
-        g.setStroke(dp(on ? 3 : 1), on ? Ui.GREEN : Ui.HAIR);
+        g.setCornerRadius(dp(Ui.R_PANEL * 0.75f));
+        g.setStroke(on ? dp(2) : Math.max(1, dp(1)), on ? Ui.LINK : Ui.HAIR);
         return g;
+    }
+
+    /** Ficha chica de letra blanca sobre una miniatura. */
+    private TextView tag(String text, int color) {
+        TextView t = Ui.label(this, text, 11, 0xFFFFFFFF);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(6), dp(2), dp(6), dp(2));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(Math.min(6, Ui.R_BTN)));
+        t.setBackground(g);
+        return t;
+    }
+
+    private static final int SHADE = 0xB3000000; // fondo de las fichas sobre la miniatura
+
+    private FrameLayout.LayoutParams corner(int w, int h, int gravity) {
+        FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(w, h, gravity);
+        l.setMargins(dp(6), dp(6), dp(6), dp(6));
+        return l;
+    }
+
+    /** Miniatura de una escena: llena su cuadro, con las esquinas redondeadas. */
+    private View thumbView(String id) {
+        final android.graphics.Bitmap bm = thumbFor(id);
+        return new View(this) {
+            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            final RectF r = new RectF();
+            final android.graphics.Path clip = new android.graphics.Path();
+            @Override protected void onDraw(Canvas c) {
+                float q = dp(Ui.R_BTN * 0.8f), h = dp(1);
+                r.set(0, 0, getWidth(), getHeight());
+                c.save();
+                clip.reset();
+                clip.addRoundRect(r, q, q, android.graphics.Path.Direction.CW);
+                c.clipPath(clip);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Ui.THUMB);
+                c.drawRect(r, p);
+                if (bm != null) { p.setColor(0xFFFFFFFF); c.drawBitmap(bm, null, r, p); }
+                c.restore();
+                r.inset(h / 2, h / 2);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(h);
+                p.setColor(Ui.HAIR);
+                c.drawRoundRect(r, q, q, p);
+            }
+        };
     }
 
     private View sceneCard(final Movie.Scene s, int cw) {
         boolean cur = s.id.equals(movie.cur);
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(6), dp(6), dp(6), dp(8));
+        c.setPadding(dp(8), dp(8), dp(8), dp(10));
         c.setBackground(cardBg(cur));
         FrameLayout pic = new FrameLayout(this);
-        android.widget.ImageView iv = new android.widget.ImageView(this);
-        iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        iv.setBackgroundColor(Ui.THUMB);
-        android.graphics.Bitmap bm = thumbFor(s.id);
-        if (bm != null) iv.setImageBitmap(bm);
-        pic.addView(iv, new FrameLayout.LayoutParams(-1, -1));
-        TextView x = Ui.label(this, "✕", 14, 0xFFFFFFFF);
-        x.setGravity(Gravity.CENTER);
-        GradientDrawable xb = new GradientDrawable();
-        xb.setColor(0xCCD32F2F);
-        xb.setCornerRadius(dp(6));
-        x.setBackground(xb);
-        x.setOnClickListener(v -> new AlertDialog.Builder(this, Theme.dialog())
-                .setTitle("¿Borrar \"" + s.name + "\"?")
-                .setMessage("La escena se borra de la película (no se puede deshacer).")
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Borrar", (d, w) -> sceneReq(sa("del", "id", s.id))).show());
-        FrameLayout.LayoutParams xl = new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP | Gravity.END);
-        xl.setMargins(0, dp(4), dp(4), 0);
-        pic.addView(x, xl);
-        if (cur) {
-            TextView tag = Ui.label(this, " editando ", 11, 0xFFFFFFFF);
-            tag.setBackgroundColor(Ui.GREEN);
-            FrameLayout.LayoutParams tl2 = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
-            tl2.setMargins(dp(4), 0, 0, dp(4));
-            pic.addView(tag, tl2);
-        }
-        c.addView(pic, new LinearLayout.LayoutParams(-1, (cw - dp(12)) * 9 / 16));
+        pic.addView(thumbView(s.id), new FrameLayout.LayoutParams(-1, -1));
+        TextView more = tag("⋯", SHADE);
+        more.setTextSize(15);
+        more.setPadding(0, 0, 0, 0);
+        more.setContentDescription("Más opciones");
+        more.setOnClickListener(v -> sceneMenu(s));
+        pic.addView(more, corner(dp(30), dp(26), Gravity.TOP | Gravity.END));
+        if (cur) pic.addView(tag("Editando", Ui.FILL), corner(-2, -2, Gravity.TOP | Gravity.START));
+        if (!movie.order.contains(s.id)) pic.addView(tag("Fuera de la película", SHADE), corner(-2, -2, Gravity.BOTTOM | Gravity.START));
+        pic.addView(tag(clock(s.durMs()), SHADE), corner(-2, -2, Gravity.BOTTOM | Gravity.END));
+        c.addView(pic, new LinearLayout.LayoutParams(-1, (cw - dp(16)) * 9 / 16));
         TextView name = Ui.label(this, s.name, 14, Ui.INK);
         name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        name.setPadding(dp(2), dp(6), dp(2), 0);
+        name.setPadding(dp(2), dp(8), dp(2), 0);
         c.addView(name);
-        boolean inMovie = movie.order.contains(s.id);
-        c.addView(Ui.label(this, s.frames + " fotogramas · " + clock(s.durMs()) + (inMovie ? "" : " · fuera de la película"),
-                11, Ui.INK3));
-        // peso
-        float ld = Movie.load(s.weight);
-        View bar = new View(this) {
-            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override protected void onDraw(Canvas cv) {
-                float r = getHeight() / 2f;
-                p.setColor(Ui.HAIR);
-                cv.drawRoundRect(0, 0, getWidth(), getHeight(), r, r, p);
-                p.setColor(Movie.loadColor(ld));
-                cv.drawRoundRect(0, 0, Math.max(getHeight(), getWidth() * Math.min(1f, ld)), getHeight(), r, r, p);
-            }
-        };
-        c.addView(bar, lpMargins(-1, dp(8), dp(2), dp(6), dp(2), 0));
-        c.addView(Ui.label(this, "Peso " + Math.round(ld * 100) + " %" + (ld >= 0.8f ? " · conviene dividirla" : ld >= 0.5f ? " · va bien" : ""),
-                11, Movie.loadColor(ld)));
+        // el peso solo se nombra cuando importa
+        final float ld = Movie.load(s.weight);
+        TextView sub = Ui.label(this, s.frames + (s.frames == 1 ? " fotograma" : " fotogramas"), 12, Ui.INK3);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sub.setPadding(dp(2), dp(1), dp(2), 0);
+        c.addView(sub);
+        if (ld >= 0.5f) {
+            TextView w = Ui.label(this, "Peso " + Math.round(ld * 100) + " %" + (ld >= 0.8f ? ": conviene dividirla" : ""), 12, Movie.loadColor(ld));
+            w.setPadding(dp(2), dp(1), dp(2), 0);
+            c.addView(w);
+        }
         c.setOnClickListener(v -> { closeScenes(); if (!cur) { Ui.toast(this, "Abriendo \"" + s.name + "\"…"); sceneReq(sa("open", "id", s.id)); } });
         c.setOnLongClickListener(v -> { sceneMenu(s); return true; });
         return c;
     }
 
     private View plusCard(int cw) {
-        TextView t = Ui.label(this, "＋\nNueva escena", 15, Ui.LINK);
+        TextView t = Ui.label(this, "＋  Nueva escena", 14, Ui.LINK);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
         GradientDrawable g = new GradientDrawable();
-        g.setColor(Ui.CHIP);
-        g.setCornerRadius(dp(12));
-        g.setStroke(dp(2), Ui.LINK, dp(6), dp(4));
+        g.setColor(0);
+        g.setCornerRadius(dp(Ui.R_PANEL * 0.75f));
+        g.setStroke(Math.max(1, dp(1.5f)), Ui.OFF, dp(6), dp(4));
         t.setBackground(g);
-        t.setMinHeight((cw - dp(12)) * 9 / 16 + dp(70));
+        t.setMinHeight((cw - dp(16)) * 9 / 16 + dp(62));
         t.setOnClickListener(v -> { closeScenes(); Ui.toast(this, "Escena nueva"); sceneReq(sa("new")); });
         return t;
     }
@@ -5273,6 +5439,7 @@ public final class MotionActivity extends Activity
                         case 4:
                             new AlertDialog.Builder(this, Theme.dialog())
                                     .setTitle("¿Borrar \"" + s.name + "\"?")
+                                    .setMessage("La escena se borra del proyecto (no se puede deshacer).")
                                     .setNegativeButton("Cancelar", null)
                                     .setPositiveButton("Borrar", (a, b) -> sceneReq(sa("del", "id", s.id))).show();
                             break;
@@ -5285,18 +5452,18 @@ public final class MotionActivity extends Activity
         Movie.Scene s = movie.scene(id);
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(5), dp(5), dp(5), dp(6));
+        c.setPadding(dp(6), dp(6), dp(6), dp(8));
         c.setBackground(cardBg(id.equals(movie.cur)));
-        android.widget.ImageView iv = new android.widget.ImageView(this);
-        iv.setBackgroundColor(Ui.THUMB);
-        android.graphics.Bitmap bm = thumbFor(id);
-        if (bm != null) iv.setImageBitmap(bm);
-        c.addView(iv, new LinearLayout.LayoutParams(-1, dp(58)));
-        TextView t = Ui.label(this, (i + 1) + ". " + (s == null ? "?" : s.name), 12, Ui.INK);
+        FrameLayout pic = new FrameLayout(this);
+        pic.addView(thumbView(id), new FrameLayout.LayoutParams(-1, -1));
+        pic.addView(tag(String.valueOf(i + 1), SHADE), corner(-2, -2, Gravity.TOP | Gravity.START));
+        if (s != null) pic.addView(tag(clock(s.durMs()), SHADE), corner(-2, -2, Gravity.BOTTOM | Gravity.END));
+        c.addView(pic, new LinearLayout.LayoutParams(-1, dp(70)));
+        TextView t = Ui.label(this, s == null ? "?" : s.name, 12, Ui.INK);
         t.setSingleLine(true);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setPadding(dp(2), dp(6), dp(2), 0);
         c.addView(t);
-        c.addView(Ui.label(this, s == null ? "" : clock(s.durMs()), 11, Ui.INK3));
         c.setOnClickListener(v -> {
             String[] items = {"◀  Mover antes", "▶  Mover después", "Sacar de la película", "Editar esta escena"};
             new AlertDialog.Builder(this, Theme.dialog())
@@ -5364,7 +5531,7 @@ public final class MotionActivity extends Activity
                     JSONObject k = clip(i);
                     long at = i == drag ? dragAt : k.optLong("at");
                     float a = x(at), b2 = x(at + k.optLong("len"));
-                    p.setColor(i == drag ? 0xFF1565C0 : 0xFF2F7BE0);
+                    p.setColor(i == drag ? 0xFF1565C0 : Ui.BLUE);
                     c.drawRoundRect(a, dp(4), Math.max(a + dp(6), b2), getHeight() - dp(16), dp(5), dp(5), p);
                     p.setColor(0xFFFFFFFF);
                     c.drawText(k.optString("name", "Música") + "  " + Math.round(k.optDouble("v", 1) * 100) + " %", a + dp(5), dp(18), p);
@@ -5472,15 +5639,21 @@ public final class MotionActivity extends Activity
     // ---------------------------------------------------------------- ver la película (principal / solo)
     /*
      * Escena por escena, a pantalla completa en el principal: la que suena se dibuja; la siguiente se va abriendo
-     * en otro hilo antes de que le toque. Nunca hay más de dos escenas en memoria (más la que se edita).
+     * en otro hilo antes de que le toque. Nunca hay más de dos escenas en memoria (más la que se edita), salvo en el
+     * PC si caben todas. El reloj y el sonido ESPERAN a que la escena esté abierta (antes seguían corriendo y, si
+     * tardaba, se veía negro todo el rato); una que no se puede abrir se salta, diciendo cuál y por qué.
      */
-    private boolean movieMode;
+    private boolean movieMode, mPaused;
     private Movie playMovie;
     private long[] mStarts;
     private final java.util.HashMap<String, MDoc> mDocs = new java.util.HashMap<>();
     private final java.util.HashSet<String> mLoading = new java.util.HashSet<>();
-    private long mT0;
-    private int mIdx = -1;
+    /** Escenas que no se pudieron abrir en esta reproducción. */
+    private final java.util.HashSet<String> mBad = new java.util.HashSet<>();
+    private Sounds.Plan mPlan;
+    /** Comienzo del reloj (ns); mHold >= 0: detenido en ese ms. mRun: número de esta reproducción. */
+    private long mT0, mHold = -1;
+    private int mIdx = -1, mRun;
 
     private void playMovie() {
         if (movie.order.isEmpty()) { Ui.toast(this, "La película no tiene escenas"); return; }
@@ -5492,46 +5665,75 @@ public final class MotionActivity extends Activity
             Movie.Scene cs = playMovie.current();
             if (cs != null) Movie.fill(cs, doc);
             mStarts = playMovie.starts();
-            mDocs.clear();
+            mDocs.clear(); mLoading.clear(); mBad.clear();
             mIdx = -1;
+            mPaused = false;
+            final int run = ++mRun;
             movieMode = true;
             previewLayer.setVisibility(View.VISIBLE);
             previewBar.setVisibility(View.VISIBLE);
             previewLayer.bringToFront();
-            Sounds.Plan plan = Movie.plan(this, playMovie, false);
-            audio.start(plan, 0, 0);
-            mT0 = System.nanoTime();
+            final Movie pm = playMovie;
+            final Sounds.Plan plan = mPlan = Movie.plan(this, pm, false);
+            movieHold(0); // parte cuando la primera escena está abierta
             mFrameMs = 0;
-            loadMovieScene(0);
-            loadMovieScene(1);
             Choreographer.getInstance().postFrameCallback(movieTick);
             // los sonidos que aún no estaban cargados: se cargan y la música sigue desde donde va
             new Thread(() -> {
-                Sounds.Plan full = Movie.plan(this, playMovie, true);
-                ui.post(() -> { if (movieMode && full.pcm.size() > plan.pcm.size()) audio.start(full, movieMs(), 0); });
+                Sounds.Plan full = Movie.plan(this, pm, true);
+                ui.post(() -> {
+                    if (!movieMode || run != mRun || full.pcm.size() <= plan.pcm.size()) return;
+                    mPlan = full;
+                    if (mHold < 0) movieRun(movieMs());
+                });
             }, "dm-pelicula-sonido").start();
             refreshPreviewBar();
         });
     }
 
     private long movieMs() {
+        if (mHold >= 0) return mHold;
         long a = audio.positionMs();
         return a >= 0 ? a : (System.nanoTime() - mT0) / 1_000_000L;
+    }
+
+    private void movieRun(long ms) {
+        mHold = -1;
+        mT0 = System.nanoTime() - ms * 1_000_000L;
+        audio.start(mPlan, ms, 0);
+    }
+
+    private void movieHold(long ms) {
+        audio.stop();
+        mHold = ms;
+    }
+
+    private void pauseMovie() {
+        mPaused = !mPaused;
+        if (mPaused) movieHold(movieMs()); // al seguir, el reloj parte solo (movieTick)
+        refreshPreviewBar();
     }
 
     private void loadMovieScene(int i) {
         if (playMovie == null || i < 0 || i >= playMovie.order.size()) return;
         final String id = playMovie.order.get(i);
-        if (id.equals(playMovie.cur) || mDocs.containsKey(id) || !mLoading.add(id)) return;
+        if (id.equals(playMovie.cur) || mDocs.containsKey(id) || mBad.contains(id) || !mLoading.add(id)) return;
         final File f = sceneSrcFile(id);
+        final int run = mRun;
         new Thread(() -> {
             MDoc d = new MDoc();
-            try (java.io.Reader r = new java.io.InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) { d.loadStream(r); }
-            catch (Throwable e) { d = null; }
+            String why = null;
+            try { disk.submit(() -> { }).get(); } catch (Exception ignored) { } // lo que se está guardando, primero
+            if (!f.isFile()) why = "no está su archivo";
+            else try (java.io.Reader r = new java.io.InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8)) { d.loadStream(r); }
+            catch (OutOfMemoryError e) { why = "no alcanza la memoria"; }
+            catch (Throwable e) { why = "su archivo está dañado"; }
             final MDoc dd = d;
+            final String bad = why;
             ui.post(() -> {
+                if (!movieMode || run != mRun) return;
                 mLoading.remove(id);
-                if (!movieMode || dd == null) return;
+                if (bad != null) { movieBad(id, bad); return; }
                 mDocs.put(id, dd);
                 for (MDoc.Image im : dd.images) Images.get(dd, im.id);
                 previewView.invalidate();
@@ -5539,25 +5741,51 @@ public final class MotionActivity extends Activity
         }, "dm-pelicula-escena").start();
     }
 
+    private void movieBad(String id, String why) {
+        if (!movieMode || !mBad.add(id)) return;
+        Movie.Scene s = playMovie.scene(id);
+        Ui.toast(this, "La escena \"" + (s == null ? "?" : s.name) + "\" no se puede ver: " + why);
+    }
+
     private final Choreographer.FrameCallback movieTick = new Choreographer.FrameCallback() {
         @Override public void doFrame(long now) {
             if (!movieMode) return;
             long ms = movieMs();
-            mFrameMs = ms;
-            if (ms >= mStarts[mStarts.length - 1]) {
-                if (loop) { audio.stop(); audio.start(Movie.plan(MotionActivity.this, playMovie, false), 0, 0); mT0 = System.nanoTime(); }
-                else { stopMovie(); return; }
+            final int n = playMovie.order.size();
+            if (!mPaused && ms >= mStarts[n]) {
+                if (!loop) { stopMovie(); return; }
+                movieHold(ms = 0);
             }
             int i = movieIndex(ms);
+            if (mBad.contains(playMovie.order.get(i))) { // se salta a la próxima que sí se puede ver
+                int k = i, seen = 0;
+                while (seen < n && mBad.contains(playMovie.order.get(k))) { k = (k + 1) % n; seen++; }
+                if (seen == n) {
+                    stopMovie();
+                    new AlertDialog.Builder(MotionActivity.this, Theme.dialog()).setTitle("No se puede ver la película")
+                            .setMessage("No se pudo abrir ninguna de sus escenas: sus archivos faltan o están dañados. Si tienes otra copia del proyecto, ábrela.")
+                            .setPositiveButton("OK", null).show();
+                    return;
+                }
+                if (k < i && !loop) { stopMovie(); return; }
+                i = k;
+                movieHold(ms = mStarts[i]);
+            }
             if (i != mIdx) { // cambió de escena: suelta las que ya pasaron y abre la siguiente
                 mIdx = i;
-                java.util.HashSet<String> keep = new java.util.HashSet<>();
-                keep.add(playMovie.order.get(i));
-                if (i + 1 < playMovie.order.size()) keep.add(playMovie.order.get(i + 1));
-                mDocs.keySet().retainAll(keep);
+                int next = i + 1 < n ? i + 1 : 0;
+                long all = 0;
+                for (Movie.Scene s : playMovie.scenes) all += s.weight;
+                if (!desk || all > Movie.budget()) // en el PC, si caben, quedan todas abiertas
+                    mDocs.keySet().retainAll(java.util.Arrays.asList(playMovie.order.get(i), playMovie.order.get(next)));
                 loadMovieScene(i);
-                loadMovieScene(i + 1);
+                loadMovieScene(next);
             }
+            String id = playMovie.order.get(i);
+            boolean ready = id.equals(playMovie.cur) || mDocs.containsKey(id);
+            if (!ready) { loadMovieScene(i); if (mHold < 0) movieHold(ms); }
+            else if (!mPaused && mHold >= 0) movieRun(ms);
+            mFrameMs = ms;
             previewView.invalidate();
             refreshPreviewBar();
             Choreographer.getInstance().postFrameCallback(this);
@@ -5585,13 +5813,15 @@ public final class MotionActivity extends Activity
             p.setColor(0xFFFFFFFF);
             p.setTextSize(dp(16));
             p.setTextAlign(Paint.Align.CENTER);
-            c.drawText("Abriendo la escena…", box.centerX(), box.centerY(), p);
+            Movie.Scene w = playMovie.scene(id);
+            c.drawText("Abriendo \"" + (w == null ? "la escena" : w.name) + "\"…", box.centerX(), box.centerY(), p);
             return true;
         }
         Movie.Scene s = playMovie.scene(id);
         int fps = s == null ? d.fps : s.fps;
         int f = (int) ((ms - mStarts[i]) * fps / 1000);
-        Render.fitted(c, d, Math.max(0, Math.min(f, d.length() - 1)), box, stageP);
+        try { Render.fitted(c, d, Math.max(0, Math.min(f, d.length() - 1)), box, stageP); }
+        catch (RuntimeException e) { ui.post(() -> movieBad(id, "no se pudo dibujar (" + e + ")")); }
         return true;
     }
 
@@ -5600,6 +5830,7 @@ public final class MotionActivity extends Activity
         movieMode = false;
         audio.stop();
         Choreographer.getInstance().removeFrameCallback(movieTick);
+        mHold = -1;
         mDocs.clear();
         playMovie = null;
         previewLayer.setVisibility(View.GONE);

@@ -172,6 +172,44 @@ public final class Recuperar {
         for (java.util.Map.Entry<Integer, MDoc.Key> e : L.keys.entrySet()) b.append(e.getKey()).append(':').append(e.getValue().shapes.size()).append(' ');
         return b + "de " + L.len;
     }
+    // ---- ayudas de "pelicula"
+    static JSONObject op(String n, Object... kv) throws Exception {
+        JSONObject o = new JSONObject().put("op", n);
+        for (int i = 0; i < kv.length; i += 2) o.put((String) kv[i], kv[i + 1]);
+        return o;
+    }
+    static Movie mv() throws Exception { return (Movie) field("movie"); }
+    static int[] pixels(MDoc d, int f) {
+        Bitmap b = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888);
+        android.graphics.Paint w = new android.graphics.Paint();
+        w.setColor(0xFFFFFFFF);
+        Render.fitted(new Canvas(b), d, f, new android.graphics.RectF(0, 0, 320, 180), w);
+        return b.awt().getRGB(0, 0, 320, 180, null, 0, 320);
+    }
+    /** "sí" si en la vista previa se ve un dibujo (algo naranjo sobre el escenario). */
+    static String moviePixels() throws Exception {
+        android.view.View v = (android.view.View) field("previewView");
+        Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(b));
+        for (int p : b.awt().getRGB(0, 0, b.getWidth(), b.getHeight(), null, 0, b.getWidth())) if (p == 0xFFF57C1F) return "sí";
+        return "";
+    }
+    static java.util.Map<String, String> scenes(File files) throws Exception {
+        java.util.TreeMap<String, String> m = new java.util.TreeMap<>();
+        for (String id : new String[]{"e1", "e2", "e3"}) m.put(id, new JSONObject(java.nio.file.Files.readString(new File(files, "escenas/" + id + ".json").toPath())).getJSONArray("layers").toString());
+        return m;
+    }
+    /** La película fotograma a fotograma, a 24 por segundo, desde los archivos de sus escenas. */
+    static java.util.List<int[]> frames(File files) throws Exception {
+        java.util.ArrayList<int[]> l = new java.util.ArrayList<>();
+        for (String id : mv().order) {
+            MDoc d = new MDoc();
+            try (java.io.Reader r = java.nio.file.Files.newBufferedReader(new File(files, "escenas/" + id + ".json").toPath())) { d.loadStream(r); }
+            // a otra velocidad los intermedios nuevos no existen en la original: null
+            for (int f = 0; f < d.length() * 24 / d.fps; f++) l.add(f * d.fps % 24 == 0 ? pixels(d, f * d.fps / 24) : null);
+        }
+        return l;
+    }
     // ---- ayudas de "edicion"
     static void zoom(float s, float tx, float ty) throws Exception {
         float[] v = {s, tx, ty};
@@ -599,6 +637,104 @@ public final class Recuperar {
                 halt();
                 break;
             }
+            case "pelicula": // ver la película desde Escenas (también con una escena dañada) y unir las escenas
+                ui(() -> {
+                    JSONObject o = new JSONObject();
+                    a.submit(op("new"));
+                    a.submit(op("fps", "v", 12)); // escena 1, a 12 fps: interpolación, un símbolo que se mueve y una capa oculta
+                    a.submit(op("add", "l", 0, "f", 0, "s", box(100).toJson()));
+                    a.submit(op("toSym", "l", 0, "f", 0, "is", new JSONArray().put(0), "id", "sprueba"));
+                    a.submit(op("key", "l", 0, "f", 4, "sym", "sprueba"));
+                    a.submit(op("xf", "l", 0, "f", 4, "x", 0, "y", 200, "sym", "sprueba"));
+                    a.submit(op("frame", "l", 0, "f", 6, "sym", "sprueba"));
+                    a.submit(op("key", "l", 0, "f", 11));
+                    a.submit(op("xf", "l", 0, "f", 11, "x", 600, "y", 0, "r", 40));
+                    a.submit(op("tween", "l", 0, "f", 0, "on", true));
+                    a.submit(op("layerAdd", "at", 0));
+                    a.submit(op("add", "l", 0, "f", 0, "s", box(900).toJson()));
+                    a.submit(op("frame", "l", 0, "f", 14));
+                    a.submit(op("layer", "l", 0, "vis", false));
+                    call("sceneAction", new JSONObject().put("a", "new"));
+                    a.submit(op("fps", "v", 24)); // escena 2: dos capas, y la de arriba termina antes
+                    a.submit(op("add", "l", 0, "f", 0, "s", box(500).toJson()));
+                    a.submit(op("frame", "l", 0, "f", 23));
+                    a.submit(op("layerAdd", "at", 0));
+                    a.submit(op("layer", "l", 0, "name", "personaje"));
+                    a.submit(op("add", "l", 0, "f", 0, "s", box(550).toJson()));
+                    a.submit(op("frame", "l", 0, "f", 9));
+                    a.submit(op("sndAdd", "id", "sonido1", "name", "Golpe", "dur", 5000));
+                    a.submit(op("layerAdd", "at", 0, "audio", 1));
+                    a.submit(op("clipAdd", "l", 0, "c", new JSONObject().put("s", "sonido1").put("at", 400).put("in", 100).put("len", 5000)));
+                    call("sceneAction", new JSONObject().put("a", "new")); // escena 3
+                    a.submit(op("add", "l", 0, "f", 0, "s", box(1000).toJson()));
+                    a.submit(op("frame", "l", 0, "f", 11));
+                    a.useTheme(2);
+                    call("openScenes");
+                });
+                window("escenas.png");
+                check(mv().order.toString().equals("[e1, e2, e3]") && mv().totalMs() == 1250 + 1000 + 500, "tres escenas, " + mv().totalMs() + " ms");
+                ui(() -> call("playMovie"));
+                java.util.HashSet<Object> seen = new java.util.HashSet<>();
+                for (int i = 0; i < 60; i++) { Thread.sleep(50); ui(() -> { if (!moviePixels().isEmpty()) seen.add(field("mIdx") + moviePixels()); }); }
+                check(seen.containsAll(java.util.List.of("0sí", "1sí", "2sí")), "la película muestra las tres escenas " + seen);
+                ui(() -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SPACE, 0, false, false, false, '\0')));
+                long stop = (Long) call("movieMs");
+                Thread.sleep(300);
+                check((Long) call("movieMs") == stop && !(Boolean) field("playing"), "espacio la pausa");
+                window("pelicula.png");
+                ui(() -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SPACE, 0, false, false, false, '\0')));
+                Thread.sleep(300);
+                check((Long) call("movieMs") != stop, "y sigue");
+                ui(() -> call("closePreview"));
+
+                // unir
+                a.awaitDisk(5000);
+                java.util.Map<String, String> orig = scenes(files);
+                java.util.ArrayList<int[]> film = new java.util.ArrayList<>();
+                ui(() -> film.addAll(frames(files)));
+                ui(() -> call("sceneAction", new JSONObject().put("a", "join")));
+                for (int i = 0; i < 100 && (Boolean) field("joining"); i++) Thread.sleep(100);
+                Thread.sleep(500);
+                check(mv().isJoined() && mv().scenes.size() == 4 && mv().order.size() == 1 && mv().cur.equals(mv().joined), "unidas en una escena nueva, abierta " + mv().order);
+                check(a.doc().fps == 24 && a.doc().length() == 30 + 24 + 12, "a 24 fps y del mismo largo (" + a.doc().length() + ")");
+                int bad = 0;
+                for (int i = 0; i < film.size(); i++) { if (film.get(i) == null) continue; final int fi = i; int[][] got = new int[1][]; ui(() -> got[0] = pixels(a.doc(), fi)); if (!java.util.Arrays.equals(got[0], film.get(i))) { bad++; System.out.println("  distinto el " + i); } }
+                check(film.size() == 66 && bad == 0, "cada fotograma se ve igual que en su escena");
+                MDoc.Clip snd = null;
+                for (MDoc.Layer L2 : a.doc().layers) if (L2.audio) snd = L2.clips.get(0);
+                check(snd != null && snd.at == 1650 && snd.in == 100 && snd.len == 600, "el sonido de la escena 2 quedó en su lugar y no sigue sonando en la 3");
+                a.awaitDisk(5000);
+                java.util.Map<String, String> after = scenes(files);
+                check(orig.size() == 3 && after.entrySet().containsAll(orig.entrySet()), "los archivos de las originales no cambiaron");
+                window("unida.png");
+                ui(() -> call("openScenes"));
+                window("escenas-unida.png");
+                check(Movie.load(a).isJoined(), "queda anotado para volver");
+                ui(() -> call("sceneAction", new JSONObject().put("a", "unjoin")));
+                check(mv().order.toString().equals("[e1, e2, e3]") && mv().scenes.size() == 4 && !mv().isJoined(), "volver deja las separadas en la película");
+
+                // una escena dañada (como el archivo cortado del 2-ene-2027) no deja todo en negro ni se pisa
+                a.awaitDisk(5000);
+                File e1 = new File(files, "escenas/e1.json");
+                byte[] cut = java.util.Arrays.copyOf(java.nio.file.Files.readAllBytes(e1.toPath()), 200);
+                java.nio.file.Files.write(e1.toPath(), cut);
+                ui(() -> call("sceneAction", new JSONObject().put("a", "open").put("id", "e1")));
+                a.awaitDisk(5000);
+                check(!mv().cur.equals("e1") && java.util.Arrays.equals(cut, java.nio.file.Files.readAllBytes(e1.toPath())), "una escena dañada no se abre vacía ni se sobrescribe");
+                ui(() -> call("sceneAction", new JSONObject().put("a", "join")));
+                for (int i = 0; i < 100 && (Boolean) field("joining"); i++) Thread.sleep(100);
+                check(mv().order.size() == 3 && mv().scenes.size() == 4, "con una dañada no se une nada y todo queda igual");
+                ui(() -> call("playMovie"));
+                Thread.sleep(700);
+                ui(() -> check((Integer) field("mIdx") >= 1 && moviePixels().equals("sí"), "la película salta la dañada y muestra la siguiente"));
+                window("escena-danada.png");
+                ui(() -> call("closePreview"));
+                ui(() -> mv().order.retainAll(java.util.List.of("e1")));
+                ui(() -> call("playMovie"));
+                Thread.sleep(700);
+                check(!(Boolean) field("movieMode"), "si ninguna se puede abrir, avisa y cierra en vez de quedar en negro");
+                halt();
+                break;
             case "teclas": // F5, F6 y F7 con el teclado de verdad: siempre hacen algo, también la primera vez
                 ui(() -> { a.submit(new JSONObject().put("op", "new")); a.select(0, 0); a.frame().toFront(); a.frame().requestFocus(); });
                 draw(0);
