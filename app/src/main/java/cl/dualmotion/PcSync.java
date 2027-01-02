@@ -52,6 +52,10 @@ final class PcSync {
         Uri uri;          // el archivo del teléfono que se manda (o recibe)
         boolean phoneChanged, busy, done;
         File incoming;
+        /** Ya se escribió en un archivo nuevo (no se intenta otra vez). */
+        private boolean fresh;
+        /** Lo que hay que contarle al final, si el proyecto cambió de archivo. */
+        private String note;
 
         /** Un archivo elegido en la memoria del teléfono (null = el proyecto abierto). */
         final Uri picked;
@@ -135,25 +139,68 @@ final class PcSync {
                 return;
             }
             String du = a.prefs().getString("docUri", null);
-            boolean sync = "sync".equals(mode);
-            if (du == null) {
-                File f = sync ? uniqueFile(LinkService.projectsDir(a), name)
-                        : new File(a.getCacheDir(), "para-el-pc.dmo");
-                uri = Uri.fromFile(f);
-                if (sync) a.prefs().edit().putString("docUri", uri.toString()).putString("docName", f.getName()).apply();
-            } else uri = Uri.parse(du);
             showBox("Guardando el proyecto…");
-            boolean mustWrite = a.fileDirtyNow() || du == null;
-            if (!mustWrite) { afterWrite(true); return; }
+            if (du == null) { writeNew(); return; }
+            uri = Uri.parse(du);
+            if (!a.fileDirtyNow()) { afterWrite(true); return; }
+            if (!scenesHere()) return;
             Files.writeFile(a, uri, this::afterWrite);
         }
 
+        /** Con dos teléfonos las escenas están en el extendido: sin conexión, guardar no terminaría nunca. */
+        private boolean scenesHere() {
+            if (a.missingScenes(a.allSceneIds()).isEmpty() || LinkService.isConnected()) return true;
+            fail("Faltan escenas que están en el extendido: conéctalo y vuelve a intentarlo");
+            return false;
+        }
+
+        /** El proyecto abierto a un archivo nuevo: el suyo si se va a sincronizar, uno de paso si es una copia. */
+        private void writeNew() {
+            if (!scenesHere()) return;
+            final boolean sync = "sync".equals(mode);
+            final File f = sync ? uniqueFile(LinkService.projectsDir(a), name) : new File(a.getCacheDir(), "para-el-pc.dmo");
+            final String old = a.prefs().getString("docUri", null);
+            final long seq = a.fileSeq();
+            uri = Uri.fromFile(f);
+            fresh = true;
+            Files.writeFile(a, uri, ok -> {
+                if (ok && sync) { // recién con el archivo escrito pasa a ser el del proyecto
+                    a.prefs().edit().putString("docUri", uri.toString()).putString("docName", f.getName()).apply();
+                    try { // sigue unido al mismo proyecto del PC
+                        JSONObject all = links(a.prefs()), l = old == null ? null : all.optJSONObject(old);
+                        if (l != null) a.prefs().edit().putString("pcLinks", all.put(uri.toString(), l).toString()).apply();
+                    } catch (JSONException ignored) { }
+                    if (seq == a.fileSeq()) a.savedToFile();
+                }
+                if (ok && old != null) note = sync
+                        ? "El archivo que tenía este proyecto ya no se podía usar. Ahora se guarda en «" + f.getName() + "», dentro de DUAL Motion."
+                        : "El archivo de este proyecto en el teléfono ya no se puede usar: guárdalo de nuevo con ☰ › Guardar como…";
+                afterWrite(ok);
+            });
+        }
+
+        /**
+         * El archivo del proyecto no sirve (se movió, se borró, el teléfono quitó el permiso o está dañado), pero el
+         * proyecto está abierto: se escribe entero en otro archivo. El que falla no se toca.
+         */
+        private boolean rescue() {
+            if (done || fresh || picked != null || !a.hasContent()) return false;
+            writeNew();
+            return true;
+        }
+
         private void afterWrite(boolean ok) {
-            if (!ok) { fail("No se pudo guardar el proyecto en el teléfono"); return; }
+            if (done) return;
+            if (!ok) { if (!rescue()) fail("No se pudo guardar el proyecto en el teléfono"); return; }
             new Thread(() -> {
                 String h = Files.contentHash(a, uri);
+                String why = Files.lastError;
                 main.post(() -> {
-                    if (h == null) { fail("No se pudo leer el proyecto guardado"); return; }
+                    if (done) return;
+                    if (h == null) {
+                        if (!rescue()) fail("No se pudo leer «" + name + "»: " + why);
+                        return;
+                    }
                     hash = h;
                     JSONObject link = links(a.prefs()).optJSONObject(uri.toString());
                     phoneChanged = link == null || !h.equals(link.optString("h"));
@@ -352,7 +399,7 @@ final class PcSync {
             if (done) return;
             close(null);
             new AlertDialog.Builder(a, Theme.dialog())
-                    .setTitle("Enviar al PC").setMessage(s).setPositiveButton("OK", null).show();
+                    .setTitle("Enviar al PC").setMessage(note == null ? s : s + "\n\n" + note).setPositiveButton("OK", null).show();
         }
 
         private void close(String toast) {
@@ -362,7 +409,9 @@ final class PcSync {
             final Net n = net;
             net = null;
             if (n != null) main.postDelayed(n::stop, 800); // que alcance a salir lo último
-            if (toast != null) Ui.toast(a, toast);
+            if (toast != null && note != null) new AlertDialog.Builder(a, Theme.dialog())
+                    .setTitle("Enviar al PC").setMessage(toast + "\n\n" + note).setPositiveButton("OK", null).show();
+            else if (toast != null) Ui.toast(a, toast);
         }
     }
 

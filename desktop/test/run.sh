@@ -11,4 +11,14 @@ for paso in rename dibujar esperan3 atascar esperan4 suprimir final seleccion pl
   echo "== $paso"
   java --enable-preview -Ddm.scale=1.0 -cp "desktop/build/classes${SEP}desktop/build/test/c" cl.dualmotion.Recuperar $paso
 done
+echo "== enviar al PC (dos programas)"
+T=desktop/build/test
+mkdir -p $T/pc/datos $T/pc/proyectos $T/tel/datos $T/tel/proyectos
+dir() { (cd "$1" && { pwd -W 2>/dev/null || pwd; }); }
+CP="desktop/build/classes${SEP}desktop/build/test/c"
+APPDATA="$(dir $T/pc/datos)" java --enable-preview -Ddm.scale=1.0 -Ddm.projects="$(dir $T/pc/proyectos)" -cp "$CP" cl.dualmotion.Enviar pc &
+PC=$!
+trap 'kill $PC 2>/dev/null || true' EXIT
+sleep 6
+APPDATA="$(dir $T/tel/datos)" java --enable-preview -Ddm.scale=1.0 -Ddm.phone=true -Ddm.projects="$(dir $T/tel/proyectos)" -cp "$CP" cl.dualmotion.Enviar telefono "$(dir $T/pc/proyectos)"
 echo "Todo bien"
