@@ -83,6 +83,11 @@ public final class Recuperar {
         });
     }
     // ---- ayudas de "edicion"
+    static void zoom(float s, float tx, float ty) throws Exception {
+        float[] v = {s, tx, ty};
+        String[] n = {"s", "tx", "ty"};
+        for (int i = 0; i < 3; i++) { Field f = StageView.class.getDeclaredField(n[i]); f.setAccessible(true); f.setFloat(field("stage"), v[i]); }
+    }
     /** Cuadrado relleno de 100 x 100 con la esquina en (x, 100). */
     static MDoc.Shape box(float x) {
         MDoc.Shape r = new MDoc.Shape();
@@ -294,6 +299,7 @@ public final class Recuperar {
             case "edicion": // cortar, copiar, pegar, botón derecho y transformar solo lo elegido
                 ui(() -> {
                     a.submit(new JSONObject().put("op", "new"));
+                    zoom(0.5f, 0, 50); // el mismo zoom en cualquier pantalla: las manijas se toman a tantos píxeles
                     for (int i = 0; i < 3; i++) a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", box(100 + i * 150).toJson()));
                     call("setTool", State.FREE);
                 });
