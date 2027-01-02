@@ -113,6 +113,17 @@ def part2():
         pcB.kill(); celB.kill()
         shutil.rmtree(TMP + "/celB"); shutil.rmtree(TMP + "/pcB")
 
+def part5():
+    """Desconectar apenas se reconectó, con llamadas todavía en camino: no puede volver a conectarse solo."""
+    pcB, celB = Node("pcB", "solo"), Node("celB", "mesa")
+    celB.sees("pcB"); celB.do("elegir pcB"); pcB.has("pide celB"); pcB.do("si"); celB.has("conectado")
+    for i in range(4):
+        pcB.kill(); time.sleep(5); celB.log.clear(); pcB = Node("pcB", "solo")
+        pcB.has("conectado", 30); who = pcB if i % 2 else celB
+        pcB.log.clear(); celB.log.clear(); who.do("soltar"); time.sleep(8)
+        check(f"desconectar apenas se reconectó ({i + 1})", not any(l.startswith("conectado") for l in pcB.log + celB.log), pcB, celB)
+        celB.sees("pcB"); celB.do("elegir pcB"); check("  y al elegirlo vuelve sin preguntar", celB.has("conectado") and "pide celB" not in pcB.log, pcB, celB)
+
 def part3():
     # el programa parte sin red y el WiFi llega después: no hay que reiniciarlo
     sh(f"ip -n {DM}-celB link set w down"); sh(f"ip -n {DM}-pcB link set w down")
@@ -162,7 +173,7 @@ def one():
     globals()["part" + PART]()
 
 if not PART:
-    ps = [subprocess.Popen([sys.executable, os.path.abspath(__file__), str(i)], stdout=subprocess.PIPE, text=True) for i in range(1, 5)]
+    ps = [subprocess.Popen([sys.executable, os.path.abspath(__file__), str(i)], stdout=subprocess.PIPE, text=True) for i in range(1, 6)]
     out = [p.communicate()[0] for p in ps]
     print("".join(out), end="")
     shutil.rmtree(TMP, True)

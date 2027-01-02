@@ -88,7 +88,7 @@ public final class Net {
     static final class Dev {
         String id, name, role, ver, ip, busy, want;
         int port;
-        boolean pc, old;   // old: versión de antes, sin vinculación
+        boolean pc, old, wantAsk;   // old: versión de antes, sin vinculación; wantAsk: lo eligió la persona
         long at, first, dialAt;
         String key() { return id + "/" + role; }
         /** Nombre y número: hay muchos teléfonos del mismo modelo. */
@@ -345,7 +345,7 @@ public final class Net {
         changed();
     }
     /** Desconectar a propósito: ninguno de los dos vuelve a llamar solo hasta que alguien elija. */
-    void disconnect() { leave(); auto = false; chosen = want = null; changed(); }
+    void disconnect() { auto = false; leave(); chosen = want = null; changed(); }
     private void leave() {
         Hand l = linked;
         if (l == null) return;
@@ -416,7 +416,7 @@ public final class Net {
             m.put("id", myId).put("name", myName(ctx)).put("role", role).put("ver", ver).put("pc", callTo != null)
                     .put("port", ss == null ? PORT : ss.getLocalPort());
             if (l != null) m.put("busy", l.dev.name);
-            if (want != null) m.put("want", want);
+            if (want != null) m.put("want", want).put("ask", chosen != null);
         } catch (Exception ignored) { }
         return m;
     }
@@ -431,6 +431,7 @@ public final class Net {
         d.port = m.optInt("port", PORT);
         d.busy = m.has("busy") ? clean(m.optString("busy")) : null;
         d.want = m.has("want") ? m.optString("want") : null;
+        d.wantAsk = m.optBoolean("ask");
         d.ip = ip;
         return d.id.length() < 8 || d.id.length() > 40 || d.port < 1 || d.port > 65535 ? null : d;
     }
@@ -625,7 +626,7 @@ public final class Net {
             return;
         }
         List<Dev> all = devices();
-        for (Dev d : all) if (myId.equals(d.want) && compat(role, d.role)) redial(d, 4000);   // no logra llamarnos: llamamos nosotros (ocupado también: para avisarle)
+        for (Dev d : all) if (myId.equals(d.want) && (auto || d.wantAsk) && compat(role, d.role)) redial(d, 4000);   // no logra llamarnos: llamamos nosotros (ocupado también: para avisarle)
         if (linked != null) return;
         String l = last();
         if (!auto || l == null || typed != null || now < pause) return;
@@ -706,7 +707,7 @@ public final class Net {
             try { s.close(); } catch (Exception ignored) { }
             // no se puede entrar al PC (firewall): que llame él
             Dev d = expect == null ? null : find(expect);
-            if (on(g) && d != null && d.pc && linked == null && (expect.equals(chosen) || chosen == null && expect.equals(last()))) want = expect;
+            if (on(g) && d != null && d.pc && linked == null && (expect.equals(chosen) || auto && chosen == null && expect.equals(last()))) want = expect;
             return refused(e) ? "nadie" : "nada";
         }
     }
@@ -847,7 +848,7 @@ public final class Net {
             synchronized (sync) { mute = muted.get(dev.id); }
             String last = last();
             if (l != null && !(l.dev.key().equals(dev.key()) && known)) no("busy", l.dev.name);
-            else if (picked() || known && (theyAsk || last == null || last.equals(dev.id))) ok();
+            else if (picked() || known && (theyAsk || auto && (last == null || last.equals(dev.id)))) ok();
             else if (!theyAsk) no("new", null);
             else if (mute != null && mute > System.currentTimeMillis()) no("no", null);
             else { asking = true; write(msg("lkWait")); changed(); }
@@ -909,6 +910,7 @@ public final class Net {
             h.asking = h.waiting = false;
             hands.remove(h);
             linked = h;
+            for (Dev d : seen.values()) if (d.id.equals(h.dev.id)) d.want = null;   // ya se cumplió
         }
         if (before != null) before.close();
         remember(h);
