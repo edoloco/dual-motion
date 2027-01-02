@@ -353,6 +353,8 @@ public final class Recuperar {
                 ui(() -> Notice.progress(null, 0, null));
                 check(Notice.Bar.loadColor(0) == 0xFFDE640A && Notice.Bar.loadColor(1) == 0xFF1E8A4F, "la barra va del naranja al verde");
 
+                check("1 de enero de 2027".equals(MotionActivity.versionDate("0.270101.2314")) && MotionActivity.versionDate("dev").isEmpty(),
+                        "la fecha de la actualización sale de su número");
                 for (String m : new String[]{"Archivo", "Edición", "Insertar", "Ver", "Reproducir", "Teléfono", "Ayuda"}) {
                     menu(false, m);
                     if (m.equals("Archivo")) { menu(false, "Archivo", "Exportar"); window("menu-archivo.png"); }
