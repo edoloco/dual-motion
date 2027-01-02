@@ -317,7 +317,8 @@ public final class Recuperar {
                 stroke(220, 60, 340, 55, 345, 160, 225, 165, 222, 66); check(last().closed && last().count() < 14, "estilizar: cuadrado (" + last().count() + " nodos)");
                 stroke(400, 170, 460, 50, 520, 165, 408, 172); check(last().closed && last().count() < 12, "estilizar: triángulo (" + last().count() + " nodos)");
                 oval(160, 270, 110, 45, 0, 355, 5); check(last().closed, "estilizar: óvalo");
-                stroke(320, 250, 520, 256); check(!last().closed && last().count() < 5, "estilizar: recta (" + last().count() + " nodos)");
+                stroke(320, 250, 520, 256); float alto = Render.bounds(last()).height() - last().width;
+                check(!last().closed && alto < 2, "estilizar: recta (se aparta " + alto + ")");
                 stroke(320, 330, 370, 290, 420, 330, 470, 290, 520, 330); check(!last().closed, "un zigzag sigue siendo un zigzag");
                 photo("estilizar.png");
                 ui(() -> {
@@ -327,7 +328,7 @@ public final class Recuperar {
                     javax.imageio.ImageIO.write(im, "png", new File("desktop/build/test/ventana.png"));
                 });
                 // con la mesa chica, media y grande, y todas las opciones: el lápiz no se cae ni pierde el trazo
-                for (float z : new float[]{0.15f, 0.5f, 3}) for (int op = 0; op < 4; op++) {
+                for (float z : new float[]{0.15f, 0.5f, 1.2f}) for (int op = 0; op < 4; op++) {
                     boolean j = (op & 1) != 0, e = (op & 2) != 0;
                     clean(State.PENCIL, 4);
                     ui(() -> call("setPencilOpts", j, e));

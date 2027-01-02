@@ -495,24 +495,32 @@ final class Trazo {
         return o;
     }
 
-    /** En una línea abierta, quita las esquinas que no lo son: si sin ella el tramo sigue casi recto, era un tirón. */
+    /** En una línea abierta, quita las esquinas que no lo son: si sin ellas el tramo sigue casi recto, eran tirones. */
     private static Line dropFalse(Line l) {
-        if (l.closed) return l;
-        ArrayList<Integer> c = new ArrayList<>();
-        for (int i : l.cut) c.add(i);
-        for (int i = 0; i < c.size(); ) {
-            int a = i == 0 ? 0 : c.get(i - 1), b = i + 1 < c.size() ? c.get(i + 1) : l.p.size() - 1;
-            float off = 0;
-            for (int j = a; j <= b; j++) off = Math.max(off, Math.abs(side(l.p.get(a), l.p.get(b), l.p.get(j))));
-            if (off > 0.05f * dist(l.p.get(a), l.p.get(b))) { i++; continue; }
-            c.remove(i);
-            i = 0;
+        int c = l.cut.length;
+        if (l.closed || c == 0) return l;
+        int[] at = new int[c + 2];
+        System.arraycopy(l.cut, 0, at, 1, c);
+        at[c + 1] = l.p.size() - 1;
+        int[] keep = new int[c];
+        int m = 0;
+        for (int a = 0; a < c + 1; ) { // de cada punta, la recta más larga que alcanza
+            int b = c + 1;
+            while (b > a + 1 && !straight(l, at[a], at[b])) b--;
+            if (b <= c) keep[m++] = at[b];
+            a = b;
         }
         Line o = new Line();
         o.p = l.p;
-        o.cut = new int[c.size()];
-        for (int i = 0; i < o.cut.length; i++) o.cut[i] = c.get(i);
+        o.cut = java.util.Arrays.copyOf(keep, m);
         return o;
+    }
+
+    private static boolean straight(Line l, int a, int b) {
+        float[] p = l.p.get(a), q = l.p.get(b);
+        float off = 0;
+        for (int j = a; j <= b; j++) off = Math.max(off, Math.abs(side(p, q, l.p.get(j))));
+        return off <= 0.05f * dist(p, q);
     }
 
     // ---------------------------------------------------------------- puntos → nodos
