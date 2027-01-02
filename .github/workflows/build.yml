@@ -9,6 +9,12 @@ on:
     paths-ignore: ['**.md']   # cambios solo en documentación no publican versión
   workflow_dispatch:
 
+# De a una: dos envíos en el mismo minuto salían con el mismo número y los archivos de uno pisaban los del otro.
+# Si se juntan varios esperando, GitHub deja solo el último, que ya trae los cambios de todos.
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
