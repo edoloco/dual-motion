@@ -129,6 +129,7 @@ public final class MotionActivity extends Activity
         role = r;
         if (EDIT.equals(r)) { setShowWhenLocked(true); setTurnScreenOn(true); }
         fileDirty = prefs.getBoolean("fileDirty", false); // quedaron cambios sin pasar al archivo
+        Files.finishSaves(getApplicationContext()); // un guardado que se cortó (al actualizar la app, por ejemplo)
         if (!isView() && !isMesa()) { adoptPendingSnapshots(); loadMovieOwner(); loadAutosave(); afterSceneLoaded(); }
         if (desk) {
             if (prefs.getBoolean("running", false) && hasContent()) Notice.flash("El programa se cerró de golpe: tu trabajo se recuperó");
