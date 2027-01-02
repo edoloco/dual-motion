@@ -351,6 +351,7 @@ public final class Recuperar {
                 }
                 key(KeyEvent.KEYCODE_ESCAPE);
                 ui(() -> javax.swing.MenuSelectionManager.defaultManager().clearSelectedPath());
+                ui(() -> a.submit(new JSONObject().put("op", "new"))); // sin lo que dejaron los pasos anteriores
                 int n = shapes();
                 draw(0);
                 menu(true, "Edición", "Deshacer");
