@@ -980,6 +980,44 @@ public final class MDoc {
                 if (v == fps) return false;
                 push(-1); fps = v; return true;
             }
+            case "pasteRows": { // pegar fotogramas de varias capas: cada fila en su capa, de l hacia abajo
+                JSONArray rows = m.optJSONArray("rows");
+                int f = Math.max(0, m.optInt("f")), l = m.optInt("l", -1);
+                if (rows == null || rows.length() == 0 || l < 0 || l >= T.size()) return false;
+                push(-1);
+                for (int i = 0; i < rows.length(); i++, l++) {
+                    while (l < T.size() && (T.get(l).audio || T.get(l).lock)) l++;
+                    if (l >= T.size()) { // como en Flash: si faltan capas, se crean
+                        Layer nl = newLayer(false);
+                        if (S != null) nl.name = "Capa " + (T.size() + 1);
+                        T.add(nl);
+                        l = T.size() - 1;
+                    }
+                    JSONObject r = rows.getJSONObject(i);
+                    JSONArray ks = r.optJSONArray("keys");
+                    if (ks != null && ks.length() > 0) putFrames(T.get(l), f, Math.max(1, r.optInt("n", 1)), ks);
+                }
+                return true;
+            }
+            case "clearFrames": // vaciar los fotogramas f a f+n-1 de las capas l a l2 (lo de después queda igual)
+            case "delFrames": { // quitarlos: lo que sigue se corre a la izquierda
+                int f = Math.max(0, m.optInt("f")), n = Math.max(1, m.optInt("n", 1));
+                int l = Math.max(0, m.optInt("l")), l2 = Math.min(T.size() - 1, m.optInt("l2", l));
+                ArrayList<Layer> on = new ArrayList<>();
+                for (int i = l; i <= l2; i++) {
+                    Layer L = T.get(i);
+                    if (!L.audio && !L.lock && f < L.len) on.add(L);
+                }
+                if (on.isEmpty()) return false;
+                push(-1);
+                for (int i = l; i <= l2; i++) {
+                    Layer L = T.get(i);
+                    if (L.audio || L.lock || f >= L.len) continue;
+                    if (op.equals("clearFrames")) emptyFrames(L, f, Math.min(f + n, L.len));
+                    else cutFrames(L, f, Math.min(f + n, L.len));
+                }
+                return true;
+            }
             case "layerAdd": {
                 boolean audio = m.optInt("audio") == 1;
                 if (audio && S != null) return false; // el sonido va en la escena
@@ -1170,17 +1208,7 @@ public final class MDoc {
                 JSONArray ks = m.optJSONArray("keys");
                 if (ks == null || ks.length() == 0) return false;
                 push(pl);
-                keepAt(L, f + n);
-                if (f + n > L.len) L.len = f + n;
-                for (int g = f; g < f + n; g++) L.keys.remove(g);
-                for (int i = 0; i < ks.length(); i++) {
-                    JSONObject e = ks.getJSONObject(i);
-                    int o = e.optInt("o", -1);
-                    if (o < 0 || o >= n) continue;
-                    L.keys.put(f + o, keyFrom(e.getJSONObject("k")));
-                }
-                if (!L.keys.containsKey(f)) L.keys.put(f, new Key());
-                if (!L.keys.containsKey(0)) L.keys.put(0, new Key());
+                putFrames(L, f, n, ks);
                 return true;
             }
             case "moveKey": { // arrastrar un fotograma clave a otro fotograma (si ahí había uno, lo reemplaza)
@@ -1487,6 +1515,59 @@ public final class MDoc {
             if (so != null) k.shapes.add(Shape.from(so));
         }
         return k;
+    }
+
+    private static void putFrames(Layer L, int f, int n, JSONArray ks) throws JSONException {
+        keepAt(L, f + n);
+        if (f + n > L.len) L.len = f + n;
+        for (int g = f; g < f + n; g++) L.keys.remove(g);
+        for (int i = 0; i < ks.length(); i++) {
+            JSONObject e = ks.getJSONObject(i);
+            int o = e.optInt("o", -1);
+            if (o < 0 || o >= n) continue;
+            L.keys.put(f + o, keyFrom(e.getJSONObject("k")));
+        }
+        if (!L.keys.containsKey(f)) L.keys.put(f, new Key());
+        if (!L.keys.containsKey(0)) L.keys.put(0, new Key());
+    }
+
+    /** Vacía los fotogramas f a end-1: un clave vacío en f, y en end sigue lo que ya se veía ahí. */
+    private static void emptyFrames(Layer L, int f, int end) {
+        keepAt(L, end);
+        Key blank = new Key();
+        Integer before = L.keys.lowerKey(f);
+        if (before != null && L.keys.get(before).tween) { // lo que venía moviéndose llega hasta aquí igual que antes
+            Pose ps = pose(L, f);
+            if (ps != null) poseInto(ps, blank);
+        }
+        L.keys.subMap(f, end).clear();
+        L.keys.put(f, blank);
+    }
+
+    /** Quita los fotogramas f a end-1 y corre lo que sigue; en end sigue lo que ya se veía ahí. */
+    private static void cutFrames(Layer L, int f, int end) {
+        if (!L.keys.subMap(f, end).isEmpty()) keepAt(L, end);
+        L.keys.subMap(f, end).clear();
+        shift(L, end, f - end);
+        L.len = Math.max(1, L.len - (end - f));
+        if (!L.keys.containsKey(0)) L.keys.put(0, new Key());
+    }
+
+    /** Copiar fotogramas de varias capas (l a l2): {n, rows:[{n, keys}]}, una fila por capa de dibujo; null si no hay nada. */
+    public static JSONObject copyRows(List<Layer> T, int l, int l2, int f, int n) {
+        JSONArray rows = new JSONArray();
+        int max = 0;
+        try {
+            for (int i = l; i <= l2 && i < T.size(); i++) {
+                if (T.get(i).audio) continue;
+                JSONObject r = copyFrames(T.get(i), f, n);
+                rows.put(r == null ? new JSONObject() : r); // la capa terminaba antes: fila vacía, para no correr las demás
+                if (r != null) max = Math.max(max, r.optInt("n"));
+            }
+            if (max == 0) return null;
+            if (rows.length() == 1) return rows.getJSONObject(0);
+            return new JSONObject().put("n", max).put("rows", rows);
+        } catch (JSONException e) { return null; }
     }
 
     /**

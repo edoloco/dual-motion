@@ -1906,6 +1906,7 @@ public final class MotionActivity extends Activity
         if (!doc.sounds.isEmpty()) { Sounds.need(this, doc); Sounds.warm(this, doc); }
         if (!doc.images.isEmpty()) Images.need(this, doc);
         clampState();
+        if (tl != null) tl.clearRange(); // los fotogramas elegidos ya no son los mismos
         refreshAll();
     }
 
@@ -1953,6 +1954,7 @@ public final class MotionActivity extends Activity
         if (playing) stopHere(); // como en Flash: se detiene y actúa donde quedó el cabezal
         MDoc.Layer L = lay(st.layer);
         if (L == null) return;
+        if ("delFrame".equals(name) && rangeOp("delFrames")) return;
         if (L.audio) { Ui.toast(this, "Esta capa es de sonido: elige una capa de dibujo"); return; }
         int f = st.frame;
         switch (name) {
@@ -1996,7 +1998,7 @@ public final class MotionActivity extends Activity
             try { stage.nudge(Float.parseFloat(p[1]), Float.parseFloat(p[2])); } catch (Exception ignored) { }
             return;
         }
-        if ("delSel".equals(c) && deleteClip()) return;
+        if ("delSel".equals(c) && (deleteClip() || rangeOp("clearFrames"))) return;
         if (stage != null) {
             switch (c) {
                 case "cutSel": stage.copySelection(true); break;
@@ -2130,6 +2132,7 @@ public final class MotionActivity extends Activity
                 break;
             case "moSel":
                 selN = m.optInt("n");
+                if (selN > 0 && tl != null) tl.clearRange();
                 selSym = m.optString("sym", "");
                 if (selSym.isEmpty()) selSym = null;
                 selLoop = m.optInt("lp");
@@ -3046,6 +3049,7 @@ public final class MotionActivity extends Activity
 
     @Override public void selChanged(int n, MDoc.Shape inst, MDoc.Shape first) {
         selN = n;
+        if (n > 0 && tl != null) tl.clearRange(); // se eligió algo en la mesa: las teclas son para eso
         MDoc.Symbol Y = inst == null ? null : doc.symbol(inst.sym);
         selSym = Y == null ? null : Y.name;
         selLoop = inst == null ? 0 : inst.loop;
@@ -3457,6 +3461,7 @@ public final class MotionActivity extends Activity
         }
         st.layer = Math.max(0, Math.min(layer, T().size() - 1));
         if (tl != null && tl.selClipL >= 0 && tl.selClipL != st.layer) tl.clearClipSel(); // el sonido elegido es de otra capa
+        if (tl != null) tl.clearRange();
         int old = st.frame;
         st.frame = Math.max(0, frame);
         if (st.frame != old) scrub(st.frame);
@@ -3545,13 +3550,97 @@ public final class MotionActivity extends Activity
 
     // Cortar, copiar y pegar: lo mismo para el teclado, el botón derecho y los menús
     /** Corta lo elegido (o el contenido del fotograma, si se eligió tocando su punto). */
-    void editCut() { cmd("cutSel"); }
+    void editCut() {
+        if (tl == null || tl.range() == null) { cmd("cutSel"); return; }
+        if (copyRange() && rangeOp("clearFrames")) Ui.toast(this, "Cortado: " + clipName());
+    }
     /** Copia lo elegido; sin nada elegido, o con el fotograma elegido por su punto, copia el fotograma. */
-    void editCopy() { cmd("copySel"); }
+    void editCopy() { if (tl != null && tl.range() != null) copyRange(); else cmd("copySel"); }
     /** Pega lo último que se copió, formas o fotogramas, en la capa y el fotograma actuales. */
     void editPaste() {
         if (clip == null) { Ui.toast(this, "No hay nada copiado"); return; }
-        if (clip.has("shapes")) { toArrow(); cmd("pasteSel"); } else pasteFrames(st.layer, st.frame);
+        int[] r = tl == null ? null : tl.range();
+        if (clip.has("shapes")) { toArrow(); cmd("pasteSel"); }
+        else if (r != null) pasteFrames(r[0], r[2]); // desde el primero de los elegidos
+        else pasteFrames(st.layer, st.frame);
+    }
+
+    // Varios fotogramas elegidos en la línea de tiempo (PC): ver TimelineView.range
+    /** Copia los fotogramas elegidos, de una o más capas; false si no había nada. */
+    private boolean copyRange() {
+        int[] r = tl.range();
+        return copied(MDoc.copyRows(T(), r[0], r[1], r[2], r[3] - r[2] + 1));
+    }
+
+    /** clearFrames (vaciar) o delFrames (quitar) en los fotogramas elegidos; false = no hay varios elegidos. */
+    private boolean rangeOp(String name) {
+        int[] r = tl == null ? null : tl.range();
+        if (r == null) return false;
+        boolean any = false, locked = false;
+        for (int l = r[0]; l <= r[1]; l++) {
+            MDoc.Layer L = lay(l);
+            if (L.audio || r[2] >= L.len) continue;
+            if (L.lock) locked = true; else any = true;
+        }
+        if (!any) { Ui.toast(this, locked ? "La capa está bloqueada" : "Ahí no hay fotogramas"); return true; }
+        JSONObject o = op(name, "l", r[0], "l2", r[1], "f", r[2], "n", r[3] - r[2] + 1);
+        if (locked) Ui.toast(this, "Las capas bloqueadas quedan igual");
+        select(r[0], r[2]);
+        request(o);
+        return true;
+    }
+
+    @Override public void rangeStarted() {
+        if (playing && !previewOpen()) stopHere();
+        if (stage != null) { stage.clearSel(); stage.invalidate(); }
+    }
+
+    /** Menú del botón derecho en la línea de tiempo: para los fotogramas elegidos o, si no hay varios, el del mouse. */
+    @Override public void framesMenu(float x, float y) {
+        final int[] r = tl.range();
+        final int layer = st.layer, frame = st.frame, n = r == null ? 1 : r[3] - r[2] + 1;
+        boolean many = r != null && (n > 1 || r[1] > r[0]);
+        MDoc.Layer L = lay(layer);
+        java.util.Map.Entry<Integer, MDoc.Key> ke = frame >= L.len ? null : L.keys.floorEntry(frame);
+        final boolean tw = ke != null && ke.getValue().tween;
+        String s = many ? " fotogramas" : " fotograma";
+        boolean has = false;
+        for (int l = r == null ? layer : r[0]; l <= (r == null ? layer : r[1]); l++)
+            has |= !lay(l).audio && (r == null ? frame : r[2]) < lay(l).len;
+        android.widget.PopupMenu pm = new android.widget.PopupMenu(this, anchor((android.view.ViewGroup) tl.getParent(), x, y));
+        android.view.Menu m = pm.getMenu();
+        m.add(0, 0, 0, "Copiar" + s + "\tCtrl+C").setEnabled(has);
+        m.add(0, 1, 1, "Cortar" + s + "\tCtrl+X").setEnabled(has);
+        m.add(0, 2, 2, (clip == null ? "Pegar" : "Pegar " + clipName()) + "\tCtrl+V").setEnabled(clip != null);
+        m.add(0, 3, 3, "Vaciar" + s).setEnabled(has);
+        m.add(0, 4, 4, "Quitar" + s + "\tMayús+F5").setEnabled(has);
+        if (!many) {
+            m.add(0, 5, 5, "Insertar fotograma\tF5");
+            m.add(0, 6, 6, "Insertar fotograma clave\tF6");
+            m.add(0, 7, 7, "Insertar fotograma clave vacío\tF7");
+            m.add(0, 8, 8, "Quitar fotograma clave\tMayús+F6").setEnabled(frame > 0 && L.keys.containsKey(frame));
+            m.add(0, 9, 9, tw ? "Quitar interpolación de movimiento" : "Crear interpolación de movimiento");
+            m.add(0, 10, 10, "Exportar como imagen (PNG)…");
+        }
+        pm.setOnMenuItemClickListener(it -> {
+            int id = it.getItemId();
+            if (id <= 4 && id != 2 && tl.range() == null) tl.pickOne(layer, frame); // lo mismo, con uno solo
+            switch (id) {
+                case 0: editCopy(); break;
+                case 1: editCut(); break;
+                case 2: editPaste(); break;
+                case 3: rangeOp("clearFrames"); break;
+                case 4: rangeOp("delFrames"); break;
+                case 5: frameOp("frame", false); break;
+                case 6: frameOp("key", false); break;
+                case 7: frameOp("key", true); break;
+                case 8: frameOp("clearKey", false); break;
+                case 9: if (tw) request(op("tween", "l", layer, "f", frame, "on", false)); else createTween(layer, frame); break;
+                case 10: exportPngDialog(st.inSymbol() ? st.rootFrame() : frame); break;
+            }
+            return true;
+        });
+        pm.show();
     }
 
     /** Lo elegido solo se ve con una herramienta de selección: si no hay una, pasa a la flecha. */
@@ -3597,16 +3686,19 @@ public final class MotionActivity extends Activity
 
     private View menuAnchor; // un punto invisible donde se tocó: de ahí cuelga el menú
 
-    @Override public void contextMenu(float x, float y, boolean any) {
-        if (any) toArrow();
-        android.view.ViewGroup box = (android.view.ViewGroup) stage.getParent();
+    private View anchor(android.view.ViewGroup box, float x, float y) {
         if (menuAnchor == null || menuAnchor.getParent() != box) {
             menuAnchor = new View(this);
             box.addView(menuAnchor, new FrameLayout.LayoutParams(1, 1));
         }
         menuAnchor.setTranslationX(x);
         menuAnchor.setTranslationY(y);
-        android.widget.PopupMenu pm = new android.widget.PopupMenu(this, menuAnchor);
+        return menuAnchor;
+    }
+
+    @Override public void contextMenu(float x, float y, boolean any) {
+        if (any) toArrow();
+        android.widget.PopupMenu pm = new android.widget.PopupMenu(this, anchor((android.view.ViewGroup) stage.getParent(), x, y));
         pm.getMenu().add(0, 0, 0, "Cortar\tCtrl+X").setEnabled(any);
         pm.getMenu().add(0, 1, 1, "Copiar\tCtrl+C").setEnabled(any);
         pm.getMenu().add(0, 2, 2, "Pegar\tCtrl+V").setEnabled(clip != null);
@@ -3626,16 +3718,21 @@ public final class MotionActivity extends Activity
             return c == 1 ? "1 objeto" : c + " objetos";
         }
         int n = clip == null ? 0 : clip.optInt("n", 1);
-        return n == 1 ? "1 fotograma" : n + " fotogramas";
+        String s = n == 1 ? "1 fotograma" : n + " fotogramas";
+        return clip != null && clip.has("rows") ? s + " de " + clip.optJSONArray("rows").length() + " capas" : s;
     }
 
     void copyFrames(int layer, int frame, int n) {
-        JSONObject c = MDoc.copyFrames(lay(layer), frame, n);
-        if (c == null) { Ui.toast(this, "Ahí no hay fotogramas para copiar"); return; }
+        copied(MDoc.copyFrames(lay(layer), frame, n));
+    }
+
+    private boolean copied(JSONObject c) {
+        if (c == null) { Ui.toast(this, "Ahí no hay fotogramas para copiar"); return false; }
         clip = c;
         if (!isSolo()) send("moClip", "c", c); // el mismo portapapeles en los dos teléfonos
         Ui.toast(this, "Copiado: " + clipName() + ". Elige dónde y toca Pegar");
         refreshProps();
+        return true;
     }
 
     private void copyManyDialog(final int layer, final int frame) {
@@ -3664,8 +3761,10 @@ public final class MotionActivity extends Activity
         if (L == null || L.audio) { Ui.toast(this, "Elige una capa de dibujo"); return; }
         if (L.lock) { Ui.toast(this, "La capa está bloqueada"); return; }
         try {
-            JSONObject o = op("pasteFrames", "l", layer, "f", frame, "n", clip.optInt("n", 1));
-            o.put("keys", new org.json.JSONArray(clip.getJSONArray("keys").toString()));
+            boolean rows = clip.has("rows"); // de varias capas
+            JSONObject o = op(rows ? "pasteRows" : "pasteFrames", "l", layer, "f", frame, "n", clip.optInt("n", 1));
+            String k = rows ? "rows" : "keys";
+            o.put(k, new org.json.JSONArray(clip.getJSONArray(k).toString()));
             request(o);
             Ui.toast(this, "Pegado: " + clipName() + " desde el fotograma " + (frame + 1));
         } catch (JSONException ignored) { }
@@ -3920,6 +4019,7 @@ public final class MotionActivity extends Activity
 
     /** ¿Hay formas elegidas en la mesa? */
     boolean hasSel() { return selN > 0; }
+    boolean hasRange() { return tl != null && tl.range() != null; }
 
     // ================================================================ cerrar
     private AlertDialog quitDlg;

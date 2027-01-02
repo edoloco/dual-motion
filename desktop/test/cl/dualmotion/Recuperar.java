@@ -143,6 +143,30 @@ public final class Recuperar {
         tlTouch(MotionEvent.ACTION_DOWN, w - 100, 5);
         tlTouch(MotionEvent.ACTION_UP, w - 100, 5);
     }
+    // ---- ayudas de "fotogramas"
+    /** Mouse de verdad en la línea de tiempo: aprieta en un fotograma, pasa por el medio y suelta en otro (todo desde 0). */
+    static void tlMouse(int button, int l, int f, int l2, int f2, boolean shift) throws Exception {
+        int nameW = (Integer) tlField("nameW"), cw = (Integer) tlField("cellW"), hh = (Integer) tlField("headerH"), rh = (Integer) tlField("rowH");
+        float sx = (Float) tlField("scrollX");
+        int x = Math.round(nameW + (f + 0.5f) * cw - sx), y = hh + l * rh + rh / 2, x2 = Math.round(nameW + (f2 + 0.5f) * cw - sx), y2 = hh + l2 * rh + rh / 2;
+        int mask = (button == 1 ? java.awt.event.InputEvent.BUTTON1_DOWN_MASK : button == 2 ? java.awt.event.InputEvent.BUTTON2_DOWN_MASK : java.awt.event.InputEvent.BUTTON3_DOWN_MASK)
+                | (shift ? java.awt.event.InputEvent.SHIFT_DOWN_MASK : 0);
+        int[][] ev = x == x2 && y == y2 ? new int[][]{{501, x, y}, {502, x, y}}
+                : new int[][]{{501, x, y}, {506, (x + x2) / 2, (y + y2) / 2}, {506, x2, y2}, {502, x2, y2}};
+        ui(() -> {
+            java.awt.Component c = ((TimelineView) field("tl")).component();
+            for (int[] e : ev) c.dispatchEvent(new java.awt.event.MouseEvent(c, e[0], System.currentTimeMillis(), mask, e[1], e[2], 1, false, button));
+        });
+        Thread.sleep(250);
+    }
+    static String range() throws Exception { return java.util.Arrays.toString(((TimelineView) field("tl")).range()); }
+    /** Claves de una capa, con cuántas formas tiene cada uno, y su largo. */
+    static String row(int l) {
+        MDoc.Layer L = a.doc().layers.get(l);
+        StringBuilder b = new StringBuilder();
+        for (java.util.Map.Entry<Integer, MDoc.Key> e : L.keys.entrySet()) b.append(e.getKey()).append(':').append(e.getValue().shapes.size()).append(' ');
+        return b + "de " + L.len;
+    }
     // ---- ayudas de "edicion"
     static void zoom(float s, float tx, float ty) throws Exception {
         float[] v = {s, tx, ty};
@@ -609,6 +633,112 @@ public final class Recuperar {
                 for (int vk : new int[]{java.awt.event.KeyEvent.VK_F5, java.awt.event.KeyEvent.VK_F6, java.awt.event.KeyEvent.VK_F7}) press(vk, false);
                 check(a.doc().layers.get(0).len == steps && a.st().frame == 0, "en una capa de sonido no cambia nada (avisa)");
                 window("teclas-aviso.png");
+                halt();
+                break;
+            case "fotogramas": // elegir varios fotogramas arrastrando, botón derecho, copiar, cortar, pegar y quitar
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "new"));
+                    while (a.doc().layers.size() < 3) a.submit(new JSONObject().put("op", "layerAdd").put("at", 0));
+                    for (int cl0 = 0; cl0 < 2; cl0++) for (int kn = 0; kn < 4; kn++) { // claves en 0, 3, 6 y 9 con 1, 2, 3 y 4 figuras
+                        if (kn > 0) a.submit(new JSONObject().put("op", "key").put("l", cl0).put("f", kn * 3));
+                        a.submit(new JSONObject().put("op", "add").put("l", cl0).put("f", kn * 3).put("s", box(100 + kn * 120).toJson()));
+                    }
+                    a.submit(new JSONObject().put("op", "frame").put("l", 0).put("f", 11));
+                    a.select(0, 0);
+                });
+                check(row(0).equals("0:1 3:2 6:3 9:4 de 12"), "la película de prueba " + row(0));
+                tlMouse(1, 0, 0, 0, 5, false);
+                check(range().equals("[0, 0, 0, 5]") && row(0).equals("0:1 3:2 6:3 9:4 de 12"), "arrastrar desde el primer fotograma elige, no lo mueve " + range());
+                tlMouse(1, 0, 7, 0, 3, false);
+                check(range().equals("[0, 0, 3, 7]"), "arrastrar hacia la izquierda también elige " + range());
+                window("fotogramas.png");
+                tlMouse(3, 0, 5, 0, 5, false);
+                check(range().equals("[0, 0, 3, 7]") && menu().startsWith("[Copiar fotogramas, Cortar fotogramas, Pegar"), "el botón derecho sobre lo elegido lo conserva y abre el menú " + menu());
+                screen("fotogramas-menu.png");
+                pick(0);
+                tlMouse(3, 0, 20, 0, 20, false);
+                check(range().equals("null") && a.st().frame == 20 && menu().contains("Pegar 5 fotogramas"), "en otro fotograma elige ese " + menu());
+                screen("fotogramas-menu-uno.png");
+                pick(2);
+                check(row(0).equals("0:1 3:2 6:3 9:4 20:2 23:3 de 25"), "y Pegar los pone ahí " + row(0));
+                ctrl(KeyEvent.KEYCODE_Z);
+                check(row(0).equals("0:1 3:2 6:3 9:4 de 12"), "un solo Ctrl+Z lo deshace " + row(0));
+
+                tlMouse(1, 0, 3, 1, 7, false);
+                check(range().equals("[0, 1, 3, 7]"), "arrastrar por dos capas " + range());
+                ctrl(KeyEvent.KEYCODE_C);
+                tlMouse(1, 1, 15, 1, 15, false);
+                check(range().equals("null"), "un clic suelta lo elegido");
+                ctrl(KeyEvent.KEYCODE_V);
+                check(row(1).equals("0:1 3:2 6:3 9:4 15:2 18:3 de 20") && row(2).equals("0:0 15:2 18:3 de 20"), "Ctrl+V pega las dos capas " + row(1) + " / " + row(2));
+                ctrl(KeyEvent.KEYCODE_Z);
+                check(row(1).equals("0:1 3:2 6:3 9:4 de 10") && row(2).equals("0:0 de 1"), "y se deshace de una vez " + row(1));
+                tlMouse(1, 2, 2, 2, 2, false);
+                ctrl(KeyEvent.KEYCODE_V);
+                check(a.doc().layers.size() == 4 && row(3).equals("0:0 2:2 5:3 de 7"), "si falta una capa, la crea");
+                ctrl(KeyEvent.KEYCODE_Z);
+                check(a.doc().layers.size() == 3, "y deshacer la quita");
+
+                tlMouse(1, 0, 4, 0, 7, false);
+                ctrl(KeyEvent.KEYCODE_X);
+                check(row(0).equals("0:1 3:2 4:0 8:3 9:4 de 12"), "Ctrl+X los vacía y lo de después queda igual " + row(0));
+                ctrl(KeyEvent.KEYCODE_V);
+                check(row(0).equals("0:1 3:2 4:2 6:3 8:3 9:4 de 12"), "pegar en el mismo lugar los devuelve " + row(0));
+                ctrl(KeyEvent.KEYCODE_Z); ctrl(KeyEvent.KEYCODE_Z);
+                tlMouse(1, 0, 4, 0, 7, false);
+                key(KeyEvent.KEYCODE_FORWARD_DEL);
+                check(row(0).equals("0:1 3:2 4:0 8:3 9:4 de 12"), "Supr los vacía " + row(0));
+                ctrl(KeyEvent.KEYCODE_Z);
+                tlMouse(1, 0, 4, 0, 7, false);
+                press(java.awt.event.KeyEvent.VK_F5, true);
+                check(row(0).equals("0:1 3:2 4:3 5:4 de 8"), "Mayús+F5 los quita " + row(0));
+                ctrl(KeyEvent.KEYCODE_Z);
+                tlMouse(1, 0, 4, 0, 5, false);
+                press(java.awt.event.KeyEvent.VK_F5, true);
+                check(row(0).equals("0:1 3:2 4:3 7:4 de 10"), "sin claves adentro solo se acorta " + row(0));
+                ctrl(KeyEvent.KEYCODE_Z);
+
+                ui(() -> a.submit(new JSONObject().put("op", "layer").put("l", 0).put("lock", true)));
+                tlMouse(1, 0, 3, 0, 7, false);
+                key(KeyEvent.KEYCODE_FORWARD_DEL);
+                check(row(0).equals("0:1 3:2 6:3 9:4 de 12"), "una capa bloqueada no cambia");
+                ui(() -> a.submit(new JSONObject().put("op", "layer").put("l", 0).put("lock", false)));
+
+                tlMouse(1, 0, 2, 0, 2, false);
+                tlMouse(1, 0, 8, 0, 8, true);
+                check(range().equals("[0, 0, 2, 8]"), "clic y Mayús + clic elige todo lo de entremedio " + range());
+                tlMouse(1, 0, 6, 0, 6, false);
+                tlMouse(1, 0, 6, 0, 14, false);
+                check(row(0).equals("0:1 3:2 9:4 14:3 de 15"), "un clave elegido con un clic todavía se arrastra para moverlo " + row(0));
+                ctrl(KeyEvent.KEYCODE_Z);
+                tlMouse(1, 0, 3, 0, 7, false);
+                ui(() -> { a.select(0, 0); a.keyTapped(0, 0); });
+                check(range().equals("null") && sel().equals("[0]"), "elegir algo en la mesa suelta los fotogramas");
+                tlMouse(2, 0, 12, 0, 2, false);
+                check((Float) tlField("scrollX") > 50 && range().equals("null"), "con el botón del medio se desplaza");
+                ui(() -> ((TimelineView) field("tl")).onWheel(300, 50, -5000, true));
+                check((Float) tlField("scrollX") == 0, "y con la rueda también");
+                tlMouse(1, 0, 2, 0, 2, false);
+                float wide = ((TimelineView) field("tl")).getWidth(), row0 = (Integer) tlField("headerH") + 10;
+                tlTouch(MotionEvent.ACTION_DOWN, (Integer) tlField("nameW") + 100, row0);
+                tlTouch(MotionEvent.ACTION_MOVE, wide - 3, row0);
+                Thread.sleep(1500);
+                tlTouch(MotionEvent.ACTION_UP, wide - 3, row0);
+                check(((TimelineView) field("tl")).range()[3] > tlCells() + 10, "en el borde sigue eligiendo solo " + range());
+                // en medio de una interpolación: lo que se pega empieza donde se veía
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "new"));
+                    a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", box(100).toJson()));
+                    a.submit(new JSONObject().put("op", "key").put("l", 0).put("f", 10));
+                    a.submit(new JSONObject().put("op", "xf").put("l", 0).put("f", 10).put("x", 100));
+                    a.submit(new JSONObject().put("op", "tween").put("l", 0).put("f", 0).put("on", true));
+                    a.select(0, 0);
+                });
+                tlMouse(1, 0, 4, 0, 6, false);
+                key(KeyEvent.KEYCODE_FORWARD_DEL);
+                MDoc.Layer tw = a.doc().layers.get(0);
+                check(row(0).equals("0:1 4:0 7:1 10:1 de 11") && near(MDoc.pose(tw, 2).tx, 20) && near(MDoc.pose(tw, 7).tx, 70),
+                        "vaciar en medio de una interpolación no mueve lo de antes ni lo de después " + row(0));
                 halt();
                 break;
             case "edicion": // cortar, copiar, pegar, botón derecho y transformar solo lo elegido
