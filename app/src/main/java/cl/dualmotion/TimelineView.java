@@ -403,7 +403,10 @@ public final class TimelineView extends View {
                     return true;
                 }
                 layerDragL = -1;
-                if (dragI >= 0 && moved && !longDone && dragClip != null) host.clipChange(dragL, dragI, dragClip);
+                if (dragI >= 0 && moved && !longDone && dragClip != null) {
+                    host.clipChange(dragL, dragI, dragClip);
+                    host.select(dragL, host.st().frame); // sigue elegido: su capa queda como la actual (Supr, ✂)
+                }
                 else if (!moved && !longDone) tap(x, y);
                 dragClip = null;
                 dragI = -1;
