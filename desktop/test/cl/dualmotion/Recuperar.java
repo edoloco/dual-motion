@@ -406,6 +406,7 @@ public final class Recuperar {
                 break;
             case "dibujo": // Mayús al dibujar figuras, pincel liso y las dos opciones del lápiz
                 ui(() -> { a.submit(new JSONObject().put("op", "new")); a.st().stroke = 0xFF000000; a.st().fill = 0xFFFFD2AD; a.st().width = 3; });
+                zoom(0.5f, 0, 50); // el mismo zoom en cualquier pantalla: el mouse cae en píxeles enteros
                 down = java.awt.event.MouseEvent.MOUSE_PRESSED; drag = java.awt.event.MouseEvent.MOUSE_DRAGGED; up = java.awt.event.MouseEvent.MOUSE_RELEASED;
                 for (int t : new int[]{State.OVAL, State.RECT}) {
                     ui(() -> call("setTool", t));
