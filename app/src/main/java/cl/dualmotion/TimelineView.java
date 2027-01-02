@@ -77,7 +77,9 @@ public final class TimelineView extends View {
     private void clampScroll() {
         MDoc d = host.doc();
         int frames = Math.max(MDoc.length(host.layers()), host.st().frame + 1) + 60;
-        scrollX = Math.max(0, Math.min(scrollX, frames * cellW - gridW()));
+        // en el PC se puede seguir a la derecha sin límite; en los teléfonos, hasta 60 fotogramas después del último
+        if (!MotionActivity.desk) scrollX = Math.min(scrollX, frames * cellW - gridW());
+        scrollX = Math.max(0, scrollX);
         scrollY = Math.max(0, Math.min(scrollY, host.layers().size() * rowH - (getHeight() - headerH)));
     }
 
@@ -317,6 +319,29 @@ public final class TimelineView extends View {
     private boolean moved, longDone;
     private final Runnable longPress = this::onLong;
 
+    /**
+     * PC: con el cabezal (o un clave) arrastrado hasta el borde derecho, la línea de tiempo sigue avanzando sola
+     * aunque el mouse ya no pueda ir más allá.
+     */
+    private final Runnable edge = this::onEdge;
+    private boolean edgeOn;
+
+    private boolean atEdge() {
+        return MotionActivity.desk && moved && !longDone && (zone == 0 || keyDragL >= 0) && lastX >= getWidth() - cellW;
+    }
+
+    private void onEdge() {
+        edgeOn = atEdge();
+        if (!edgeOn) return;
+        scrollX += 2 * cellW;
+        if (zone == 0) scrub(getWidth() - 1);
+        else keyDragTo = frameAt(getWidth() - 1);
+        invalidate();
+        postDelayed(edge, 40);
+    }
+
+    private void stopEdge() { edgeOn = false; removeCallbacks(edge); }
+
     private void onLong() {
         if (moved) return;
         longDone = true;
@@ -384,8 +409,10 @@ public final class TimelineView extends View {
                     }
                 }
                 lastX = x; lastY = y;
+                if (!edgeOn && atEdge()) { edgeOn = true; postDelayed(edge, 40); }
                 return true;
             case MotionEvent.ACTION_UP:
+                stopEdge();
                 removeCallbacks(longPress);
                 if (keyDragL >= 0 && moved && !longDone) {
                     int kl = keyDragL;
@@ -413,6 +440,7 @@ public final class TimelineView extends View {
                 invalidate();
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                stopEdge();
                 removeCallbacks(longPress);
                 keyDragL = -1;
                 layerDragL = -1;

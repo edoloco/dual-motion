@@ -120,6 +120,29 @@ public final class Recuperar {
         ui(() -> { });
         return r[0];
     }
+    // ---- ayudas de "largo"
+    static Object tlField(String n) throws Exception { Field f = TimelineView.class.getDeclaredField(n); f.setAccessible(true); return f.get(field("tl")); }
+    static int tlCells() throws Exception { return (((TimelineView) field("tl")).getWidth() - (Integer) tlField("nameW")) / (Integer) tlField("cellW"); }
+    static int lastFrame() throws Exception { return (int) ((Float) tlField("scrollX") / (Integer) tlField("cellW")) + tlCells(); }
+    static void tlTouch(int action, float x, float y) throws Exception {
+        long now = System.currentTimeMillis();
+        ui(() -> ((TimelineView) field("tl")).onTouchEvent(MotionEvent.obtain(now, now, action, x, y, 0)));
+    }
+    /** Arrastra la grilla dx píxeles; con hold > 0, lleva el cabezal por la regla hasta el borde y espera ahí esos ms. */
+    static void tlDrag(float dx, int hold) throws Exception {
+        float w = ((TimelineView) field("tl")).getWidth(), x = hold > 0 ? (Integer) tlField("nameW") + 40 : w - 30, y = hold > 0 ? 5 : (Integer) tlField("headerH") + 60;
+        float x2 = hold > 0 ? w - 3 : x + dx;
+        tlTouch(MotionEvent.ACTION_DOWN, x, y);
+        tlTouch(MotionEvent.ACTION_MOVE, x2, y);
+        Thread.sleep(hold);
+        tlTouch(MotionEvent.ACTION_UP, x2, y);
+    }
+    /** Clic en la regla, cerca de la derecha. */
+    static void tlClick() throws Exception {
+        float w = ((TimelineView) field("tl")).getWidth();
+        tlTouch(MotionEvent.ACTION_DOWN, w - 100, 5);
+        tlTouch(MotionEvent.ACTION_UP, w - 100, 5);
+    }
     // ---- ayudas de "edicion"
     static void zoom(float s, float tx, float ty) throws Exception {
         float[] v = {s, tx, ty};
@@ -180,6 +203,17 @@ public final class Recuperar {
         java.awt.Rectangle r = new java.awt.Rectangle(java.awt.Toolkit.getDefaultToolkit().getScreenSize());
         javax.imageio.ImageIO.write(new java.awt.Robot().createScreenCapture(r), "png", new File("desktop/build/test", name));
     }
+    /** Una tecla apretada y soltada de verdad (Robot): pasa por la ventana y los menús. */
+    static void press(int vk, boolean shift) throws Exception {
+        java.awt.Robot r = new java.awt.Robot();
+        if (shift) r.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+        r.keyPress(vk); r.keyRelease(vk);
+        if (shift) r.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+        Thread.sleep(250);
+        ui(() -> { });
+    }
+    /** Claves de la capa 0, su largo y dónde está el cabezal (desde 0). */
+    static String keys() { MDoc.Layer L = a.doc().layers.get(0); return L.keys.keySet() + " de " + L.len + ", en " + a.st().frame; }
     static void halt() { System.out.flush(); Runtime.getRuntime().halt(0); }
 
     /** Si un paso se cae, se ve por qué y termina (con la ventana abierta, el programa quedaba esperando para siempre). */
@@ -512,6 +546,69 @@ public final class Recuperar {
                     stroke(220, 130, 300, 60, 340, 130);
                     check(shapes() == 2 || j && shapes() == 1, "lápiz con la mesa al " + Math.round(z * 100) + " %" + (j ? ", uniendo" : "") + (e ? ", estilizando" : ""));
                 }
+                halt();
+                break;
+            case "largo": { // la línea de tiempo del PC no tiene límite de fotogramas
+                ui(() -> a.submit(new JSONObject().put("op", "new")));
+                ui(() -> a.select(0, 80));
+                key(KeyEvent.KEYCODE_F7);
+                check(a.doc().length() == 81, "la película llega al fotograma 81");
+                for (int i = 0; i < 20; i++) tlDrag(-1000, 0);
+                check(lastFrame() > 1000, "arrastrando la línea de tiempo se ve más allá del 141 (se ve hasta el " + lastFrame() + ")");
+                window("largo.png");
+                tlClick();
+                check(a.st().frame > 1000, "y ahí se puede poner el cabezal (" + (a.st().frame + 1) + ")");
+                int far = a.st().frame;
+                key(KeyEvent.KEYCODE_F7);
+                check(a.doc().length() == far + 1, "F7 crea el clave en el fotograma " + (far + 1));
+                ui(() -> a.select(0, 0));
+                tlDrag(5000, 3000);
+                check(a.st().frame > 30 + tlCells(), "con el cabezal en el borde, sigue avanzando solo (" + (a.st().frame + 1) + ")");
+                int stop = a.st().frame;
+                Thread.sleep(400);
+                check(a.st().frame == stop, "y al soltar se detiene");
+                halt();
+                break;
+            }
+            case "teclas": // F5, F6 y F7 con el teclado de verdad: siempre hacen algo, también la primera vez
+                ui(() -> { a.submit(new JSONObject().put("op", "new")); a.select(0, 0); a.frame().toFront(); a.frame().requestFocus(); });
+                draw(0);
+                Thread.sleep(500);
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1] de 2, en 1") && shapes() == 1, "F7 en el primer fotograma: clave vacío en el siguiente " + keys());
+                press(java.awt.event.KeyEvent.VK_F6, false);
+                check(keys().equals("[0, 1, 2] de 3, en 2"), "F6 sobre un clave: otro en el siguiente " + keys());
+                press(java.awt.event.KeyEvent.VK_F5, false);
+                check(keys().equals("[0, 1, 2] de 4, en 2"), "F5 agrega un fotograma " + keys());
+                press(java.awt.event.KeyEvent.VK_F5, true);
+                check(keys().equals("[0, 1, 2] de 3, en 2"), "Mayús+F5 lo quita " + keys());
+                press(java.awt.event.KeyEvent.VK_F6, true);
+                check(keys().equals("[0, 1] de 3, en 2"), "Mayús+F6 quita el clave " + keys());
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2] de 3, en 2"), "F7 en un fotograma que no es clave: ahí mismo " + keys());
+                ui(() -> a.select(0, 0));
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2] de 3, en 1"), "si el siguiente ya es clave, pasa a él sin borrar nada " + keys());
+                ui(() -> a.select(0, 2));
+                menu(false, "Insertar");
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2, 3] de 4, en 3") && javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+                        "con un menú abierto, F7 lo cierra y actúa " + keys());
+                press(java.awt.event.KeyEvent.VK_F10, false);
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2, 3, 4] de 5, en 4"), "y después de F10 también " + keys());
+                ui(() -> { call("setKeyNext", true, true); a.submit(new JSONObject().put("op", "frame").put("l", 0).put("f", 9)); a.select(0, 6); });
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2, 3, 4, 7] de 10, en 7"), "con el botón en \"○→ F7\", la tecla hace lo mismo que el botón " + keys());
+                ui(() -> { call("setKeyNext", true, false); a.select(0, 5); });
+                ui(() -> a.playHere());
+                press(java.awt.event.KeyEvent.VK_F5, false);
+                check(!a.playing() && a.doc().layers.get(0).len == 11, "reproduciendo, se detiene y actúa " + keys());
+                ui(() -> { a.submit(new JSONObject().put("op", "layerAdd").put("at", 1).put("audio", 1)); a.select(1, 0); });
+                int steps = a.doc().layers.get(0).len;
+                for (int vk : new int[]{java.awt.event.KeyEvent.VK_F5, java.awt.event.KeyEvent.VK_F6, java.awt.event.KeyEvent.VK_F7}) press(vk, false);
+                check(a.doc().layers.get(0).len == steps && a.st().frame == 0, "en una capa de sonido no cambia nada (avisa)");
+                window("teclas-aviso.png");
                 halt();
                 break;
             case "edicion": // cortar, copiar, pegar, botón derecho y transformar solo lo elegido

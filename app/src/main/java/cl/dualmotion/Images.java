@@ -169,7 +169,7 @@ final class Images {
 
     /**
      * Cada cuadro del GIF pasa a ser una imagen (PNG) de la biblioteca, en otro hilo y uno por uno (nunca la
-     * animación entera en memoria). Como mucho 400 cuadros.
+     * animación entera en memoria). En los teléfonos, como mucho 400 cuadros; en el PC, todos.
      */
     static void importGif(final Context c, final Uri u, final GifDone done) {
         new Thread(() -> {
@@ -181,7 +181,7 @@ final class Images {
             final String stamp = Long.toString(System.currentTimeMillis(), 36);
             try (InputStream in = c.getContentResolver().openInputStream(u)) {
                 if (in == null) throw new Exception("no se pudo abrir");
-                GifReader.read(in, 400, (i, argb, w, h, delay) -> {
+                GifReader.read(in, MotionActivity.desk ? Integer.MAX_VALUE : 400, (i, argb, w, h, delay) -> {
                     try {
                         Bitmap b = Bitmap.createBitmap(argb, w, h, Bitmap.Config.ARGB_8888);
                         float k = Math.min(1f, MAX / (float) Math.max(w, h));

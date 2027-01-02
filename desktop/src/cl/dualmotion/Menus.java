@@ -105,6 +105,7 @@ final class Menus extends View {
         item(m, "Fotograma clave", "F6", () -> a.frameOp("key", false));
         item(m, "Fotograma clave vacío", "F7", () -> a.frameOp("key", true));
         item(m, "Quitar fotograma", "Mayús+F5", () -> a.frameOp("delFrame", false));
+        item(m, "Quitar fotograma clave", "Mayús+F6", () -> a.frameOp("clearKey", false));
         line(m);
         item(m, "Convertir en símbolo", "", () -> a.cmd("toSym")).setEnabled(a.hasSel());
         item(m, "Grabar voz…", "", a::recordVoice);
