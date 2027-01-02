@@ -28,6 +28,7 @@ vacío.
 2. **Java, sin AndroidX ni librerías externas.** `minSdk 28`, `targetSdk 34`, AGP 8.5.2.
 3. **Cada envío a `main` compila y publica** `DualMotion.apk` en Releases (`.github/workflows/build.yml`).
    Antes de subir: `git fetch` + `rebase` sobre `main`. Cambios solo en `.md` no publican.
+   Las versiones se compilan de a una (`concurrency`): si se unen varios cambios seguidos, sale una versión con todos.
 4. La llave `app/debug.keystore` es fija (la misma de ChronOS) para que cada versión se instale encima.
 5. Textos para el usuario en español de Chile, cortos. Comentarios del código en español.
 
