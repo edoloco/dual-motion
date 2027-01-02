@@ -236,6 +236,25 @@ public final class Recuperar {
         Thread.sleep(250);
         ui(() -> { });
     }
+    /**
+     * Espera a que la ventana reciba el teclado. Windows a veces no le da el foco a un programa recién abierto (toFront no
+     * basta) y las teclas de Robot se irían a otra parte: ahí se hace un clic en su barra de título, como una persona.
+     */
+    static void front() throws Exception {
+        Thread.sleep(500);
+        for (int i = 0; i < 30 && !a.frame().isActive(); i++) {
+            if (i % 10 == 9) {
+                System.out.println("  la ventana no tenía el teclado: clic en su título");
+                java.awt.Rectangle b = a.frame().getBounds();
+                java.awt.Robot r = new java.awt.Robot();
+                r.mouseMove(b.x + b.width / 2, b.y + 12);
+                r.mousePress(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+                r.mouseRelease(java.awt.event.InputEvent.BUTTON1_DOWN_MASK);
+            }
+            Thread.sleep(200);
+        }
+        check(a.frame().isActive(), "la ventana tiene el teclado");
+    }
     /** Claves de la capa 0, su largo y dónde está el cabezal (desde 0). */
     static String keys() { MDoc.Layer L = a.doc().layers.get(0); return L.keys.keySet() + " de " + L.len + ", en " + a.st().frame; }
     static void halt() { System.out.flush(); Runtime.getRuntime().halt(0); }
@@ -597,7 +616,7 @@ public final class Recuperar {
             case "teclas": // F5, F6 y F7 con el teclado de verdad: siempre hacen algo, también la primera vez
                 ui(() -> { a.submit(new JSONObject().put("op", "new")); a.select(0, 0); a.frame().toFront(); a.frame().requestFocus(); });
                 draw(0);
-                Thread.sleep(500);
+                front();
                 press(java.awt.event.KeyEvent.VK_F7, false);
                 check(keys().equals("[0, 1] de 2, en 1") && shapes() == 1, "F7 en el primer fotograma: clave vacío en el siguiente " + keys());
                 press(java.awt.event.KeyEvent.VK_F6, false);
