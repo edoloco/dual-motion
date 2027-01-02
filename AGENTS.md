@@ -603,6 +603,8 @@ el código no usa `R`).
 - Un error suelto en el PC ya no cierra el programa (`Crash`): se anota, se avisa en la barra y se sigue.
 - `Single`: un solo programa abierto por carpeta de datos (dos se pisaban la copia). El segundo le pasa su archivo al
   primero. Para pruebas con dos en un PC: distinta `APPDATA` o `-Ddm.multi=true`.
+- Transformación libre + Mayús al escalar (esquina o lado): mismo factor a lo ancho y a lo alto (`StageView.scaleEven`).
+  Mayús llega en cada toque (`getMetaState`) y por teclado (`shiftKey`): apretarla o soltarla a mitad del gesto se nota.
 - Transformación libre + Supr borra todo lo del cuadro (`StageView.deleteSelection`).
 - Prueba: `desktop/build.sh` y `desktop/test/run.sh` (en Linux con `xvfb-run`); corre también en Windows en cada pull
   request (`.github/workflows/prueba-pc.yml`).

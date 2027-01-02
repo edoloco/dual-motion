@@ -55,11 +55,23 @@ public final class Recuperar {
     static void snap() throws Exception { ui(() -> call("snapshot", false)); a.awaitDisk(5000); }
     static void key(int code) throws Exception { ui(() -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code, 0, false, false, false, '\0'))); }
     static Object stageField(String n) throws Exception { Field f = StageView.class.getDeclaredField(n); f.setAccessible(true); return f.get(field("stage")); }
+    static void touch(int action, float x, float y) throws Exception { touch(action, x, y, 0); }
+    /** Evento del mouse de verdad sobre la mesa (pasa por la ventana, no directo a StageView). */
+    static void mouse(int id, float x, float y, boolean shift) throws Exception {
+        float s = (Float) stageField("s"), tx = (Float) stageField("tx"), ty = (Float) stageField("ty");
+        ui(() -> {
+            java.awt.Component c = ((StageView) field("stage")).component();
+            int m = java.awt.event.InputEvent.BUTTON1_DOWN_MASK | (shift ? java.awt.event.InputEvent.SHIFT_DOWN_MASK : 0);
+            c.dispatchEvent(new java.awt.event.MouseEvent(c, id, System.currentTimeMillis(), m, Math.round(tx + x * s), Math.round(ty + y * s), 1, false, 1));
+        });
+    }
+    static MDoc.Pose live() throws Exception { return (MDoc.Pose) stageField("xfPose"); }
+    static boolean near(float a, float b) { return Math.abs(a - b) < 0.03f; }
     /** Toque en la mesa, en coordenadas de la escena. */
-    static void touch(int action, float x, float y) throws Exception {
+    static void touch(int action, float x, float y, int meta) throws Exception {
         float s = (Float) stageField("s"), tx = (Float) stageField("tx"), ty = (Float) stageField("ty");
         long now = System.currentTimeMillis();
-        ui(() -> ((StageView) field("stage")).onTouchEvent(MotionEvent.obtain(now, now, action, tx + x * s, ty + y * s, 0)));
+        ui(() -> ((StageView) field("stage")).onTouchEvent(MotionEvent.obtain(now, now, action, tx + x * s, ty + y * s, meta)));
     }
     /** Deja una foto de la mesa en desktop/build/test, para mirarla. */
     static void photo(String name) throws Exception {
@@ -178,6 +190,46 @@ public final class Recuperar {
                 check(l.stroke == 0xFF000000 && l.width == 5, "la pluma deja una línea negra que se ve");
                 ui(() -> { a.prefs().edit().putFloat("sw", 0).apply(); call("restoreState"); });
                 check(a.st().width > 0, "un grosor 0 guardado por una versión anterior se repara al abrir");
+                halt();
+                break;
+            case "proporcion": // transformación libre con Mayús: el objeto no se deforma
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "new"));
+                    MDoc.Shape r = new MDoc.Shape(); // 200 x 100, centro en (300, 250)
+                    r.n = new float[]{200, 200, 200, 200, 200, 200, 400, 200, 400, 200, 400, 200, 400, 300, 400, 300, 400, 300, 200, 300, 200, 300, 200, 300};
+                    r.closed = true; r.fill = 0xFFFFD2AD; r.stroke = 0; r.width = 0;
+                    a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", r.toJson()));
+                    call("setTool", State.FREE);
+                });
+                int down = java.awt.event.MouseEvent.MOUSE_PRESSED, drag = java.awt.event.MouseEvent.MOUSE_DRAGGED, up = java.awt.event.MouseEvent.MOUSE_RELEASED;
+                mouse(down, 400, 300, false);
+                mouse(drag, 500, 300, false);
+                check(near(live().sx, 2) && near(live().sy, 1), "sin Mayús la esquina estira libre");
+                ui(() -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.fromAwt(java.awt.event.KeyEvent.VK_SHIFT), 0, false, true, false, '\0')));
+                check(near(live().sx, 1.8f) && near(live().sy, 1.8f), "al apretar Mayús se empareja sin mover el mouse (" + live().sx + ", " + live().sy + ")");
+                ui(() -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.fromAwt(java.awt.event.KeyEvent.VK_SHIFT), 0, false, false, false, '\0')));
+                check(near(live().sx, 2) && near(live().sy, 1), "y al soltarla vuelve a estirar libre");
+                mouse(drag, 500, 350, true);
+                photo("proporcion.png");
+                mouse(up, 500, 350, true);
+                MDoc.Key k = a.doc().layers.get(0).keys.get(0);
+                check(near(k.sx, 2) && near(k.sy, 2), "esquina con Mayús: crece al doble por igual (" + k.sx + ", " + k.sy + ")");
+                mouse(down, 500, 250, true); // el lado derecho, ahora en x = 500
+                mouse(drag, 400, 260, true);
+                mouse(up, 400, 260, true);
+                k = a.doc().layers.get(0).keys.get(0);
+                check(near(k.sx, 1) && near(k.sy, 1), "un lado con Mayús: se achica por igual (" + k.sx + ", " + k.sy + ")");
+                ui(() -> a.submit(new JSONObject().put("op", "xf").put("l", 0).put("f", 0).put("sx", 2).put("sy", 1).put("r", 90).put("px", 300).put("py", 250)));
+                // girado 90° y ya estirado: la esquina de abajo a la derecha quedó en (250, 450)
+                mouse(down, 250, 450, true);
+                mouse(drag, 275, 350, true);
+                mouse(up, 275, 350, true);
+                k = a.doc().layers.get(0).keys.get(0);
+                check(near(k.sx, 1) && near(k.sy, 0.5f), "girado y estirado: conserva la proporción que tenía (" + k.sx + ", " + k.sy + ")");
+                mouse(down, 275, 350, true); // hasta el centro: no desaparece ni se deforma
+                mouse(drag, 300, 250, true);
+                check(Math.abs(live().sy) > 0.019f && Math.abs(live().sx / live().sy - 2) < 0.01f, "achicado al mínimo sigue en proporción");
+                mouse(up, 300, 250, true);
                 halt();
                 break;
         }

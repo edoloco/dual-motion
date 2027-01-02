@@ -14,7 +14,8 @@ public class KeyEvent {
             KEYCODE_FORWARD_DEL = 112, KEYCODE_MOVE_HOME = 122, KEYCODE_MOVE_END = 123, KEYCODE_F1 = 131, KEYCODE_F2 = 132,
             KEYCODE_F3 = 133, KEYCODE_F4 = 134, KEYCODE_F5 = 135, KEYCODE_F6 = 136, KEYCODE_F7 = 137, KEYCODE_F8 = 138,
             KEYCODE_F9 = 139, KEYCODE_F10 = 140, KEYCODE_F11 = 141, KEYCODE_F12 = 142, KEYCODE_NUMPAD_ENTER = 160,
-            KEYCODE_BUTTON_A = 96, KEYCODE_BUTTON_B = 97;
+            KEYCODE_BUTTON_A = 96, KEYCODE_BUTTON_B = 97, KEYCODE_SHIFT_LEFT = 59, KEYCODE_SHIFT_RIGHT = 60;
+    public static final int META_SHIFT_ON = 1;
 
     private final int action, code, repeat;
     private final boolean ctrl, shift, alt;
@@ -49,6 +50,7 @@ public class KeyEvent {
             case java.awt.event.KeyEvent.VK_ESCAPE: return KEYCODE_ESCAPE;
             case java.awt.event.KeyEvent.VK_BACK_SPACE: return KEYCODE_DEL;
             case java.awt.event.KeyEvent.VK_DELETE: return KEYCODE_FORWARD_DEL;
+            case java.awt.event.KeyEvent.VK_SHIFT: return KEYCODE_SHIFT_LEFT;
             case java.awt.event.KeyEvent.VK_TAB: return KEYCODE_TAB;
             case java.awt.event.KeyEvent.VK_LEFT: return KEYCODE_DPAD_LEFT;
             case java.awt.event.KeyEvent.VK_RIGHT: return KEYCODE_DPAD_RIGHT;

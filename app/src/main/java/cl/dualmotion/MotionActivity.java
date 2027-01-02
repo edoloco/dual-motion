@@ -320,6 +320,8 @@ public final class MotionActivity extends Activity
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         int k = e.getKeyCode();
         boolean typing = getCurrentFocus() instanceof EditText;
+        if (stage != null && (k == android.view.KeyEvent.KEYCODE_SHIFT_LEFT || k == android.view.KeyEvent.KEYCODE_SHIFT_RIGHT))
+            stage.shiftKey(e.getAction() == android.view.KeyEvent.ACTION_DOWN);
         // mantener presionado el espacio = la mano (mover la mesa); al soltarlo vuelve la herramienta de antes
         if (k == android.view.KeyEvent.KEYCODE_SPACE && role != null && !isMesa() && !typing && !previewOpen()) {
             if (e.getAction() == android.view.KeyEvent.ACTION_DOWN) {

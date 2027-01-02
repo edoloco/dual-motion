@@ -354,9 +354,12 @@ public class View {
         // con un dedo y el lápiz de la tableta cerca: es el lápiz, con su presión (Pen, lo llena Tablet)
         int tool = n == 1 ? Pen.tool() : MotionEvent.TOOL_TYPE_MOUSE;
         float pr = n == 1 ? Pen.pressure() : 1;
-        dispatchTouch(new MotionEvent(action, xs, ys, rx, ry, downAt, now, tool, pr));
+        MotionEvent e = new MotionEvent(action, xs, ys, rx, ry, downAt, now, tool, pr);
+        e.setMeta(meta);
+        dispatchTouch(e);
     }
     private long downAt;
+    private static int meta; // Mayús en el último evento del mouse
 
     /** Zoom alrededor de (x, y): un pellizco de dos dedos. */
     public void pinch(float x, float y, float factor) {
@@ -404,6 +407,7 @@ public class View {
         private boolean longSent;
 
         private float[] at(MouseEvent e, View v) {
+            meta = e.isShiftDown() ? KeyEvent.META_SHIFT_ON : 0;
             Point p = SwingUtilities.convertPoint(peer, e.getPoint(), v.peer);
             return new float[]{p.x, p.y};
         }
