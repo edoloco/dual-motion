@@ -87,9 +87,13 @@ public class Activity extends Context {
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(e -> {
             if (frame == null || !frame.isActive()) return false;
             if (e.getID() != java.awt.event.KeyEvent.KEY_PRESSED && e.getID() != java.awt.event.KeyEvent.KEY_RELEASED) return false;
-            // con un menú abierto, las flechas, Enter y Esc son del menú
-            if (javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length > 0) return false;
             int code = KeyEvent.fromAwt(e.getKeyCode());
+            // con un menú abierto, las flechas, Enter y Esc son del menú; las teclas F lo cierran y actúan (F10 es la
+            // que abre y cierra los menús en Windows)
+            if (javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
+                if (code < KeyEvent.KEYCODE_F1 || code > KeyEvent.KEYCODE_F12 || code == KeyEvent.KEYCODE_F10) return false;
+                if (e.getID() == java.awt.event.KeyEvent.KEY_PRESSED) javax.swing.MenuSelectionManager.defaultManager().clearSelectedPath();
+            }
             if (code == KeyEvent.KEYCODE_UNKNOWN) return false;
             boolean typing = getCurrentFocus() instanceof android.widget.EditText;
             if (typing && !e.isControlDown() && code != KeyEvent.KEYCODE_ESCAPE) return false;

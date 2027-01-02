@@ -622,6 +622,10 @@ el código no usa `R`).
 - Transformación libre + Supr borra lo elegido (`StageView.deleteSelection`).
 - Prueba: `desktop/build.sh` y `desktop/test/run.sh` (en Linux con `xvfb-run`); corre también en Windows en cada pull
   request (`.github/workflows/prueba-pc.yml`).
+- Teclas F (`MotionActivity.frameOp`): el teclado, los botones y el menú Insertar pasan por ahí y hacen lo mismo. F6 / F7
+  sobre un clave (o con el botón en "→") van al fotograma siguiente y avanza el cabezal; Mayús+F6 / Mayús+F7 quitan el clave.
+  Si no se puede, sale un aviso: una tecla nunca se queda callada. Con un menú abierto lo cierran y actúan (`Activity`).
+  Prueba: paso `teclas`, con teclas de verdad (`Robot`).
 - Cuadros de selección (`StageView.drawSelection`): el punteado y el que se arrastra van en coordenadas de la escena
   (`toScene`, `Render.boundsIn`), no en las del clave: quedan derechos aunque el clave esté girado. Solo el cuadro de
   Transformación libre gira con la figura.

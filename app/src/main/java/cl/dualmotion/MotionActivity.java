@@ -363,7 +363,7 @@ public final class MotionActivity extends Activity
 
     /**
      * Atajos de teclado como en Flash (con teclado: en el PC o un teléfono/tablet con teclado): Ctrl+Z / Ctrl+Y
-     * deshacer y rehacer, Ctrl+S guardar, Ctrl+O abrir, Ctrl+X / C / V cortar, copiar y pegar, F5 / Mayús+F5 fotograma, F6 clave, F7 clave vacío,
+     * deshacer y rehacer, Ctrl+S guardar, Ctrl+O abrir, Ctrl+X / C / V cortar, copiar y pegar, F5 / Mayús+F5 fotograma, F6 clave, F7 clave vacío, Mayús+F6 quitar clave,
      * Supr borrar lo elegido, Enter probar y las letras de las herramientas (V, A, Q, P, T, N, R, O, Y, B, K, S, I,
      * E, H).
      */
@@ -386,12 +386,9 @@ public final class MotionActivity extends Activity
         }
         switch (k) {
             case android.view.KeyEvent.KEYCODE_F5: frameOp(e.isShiftPressed() ? "delFrame" : "frame", false); return true;
-            case android.view.KeyEvent.KEYCODE_F6: case android.view.KeyEvent.KEYCODE_F7: {
-                JSONObject o = op("key", "l", st.layer, "f", st.frame);
-                if (k == android.view.KeyEvent.KEYCODE_F7) try { o.put("blank", 1); } catch (JSONException ignored) { }
-                request(o);
+            case android.view.KeyEvent.KEYCODE_F6: case android.view.KeyEvent.KEYCODE_F7:
+                frameOp(e.isShiftPressed() ? "clearKey" : "key", k == android.view.KeyEvent.KEYCODE_F7);
                 return true;
-            }
             case android.view.KeyEvent.KEYCODE_FORWARD_DEL: case android.view.KeyEvent.KEYCODE_DEL: cmd("delSel"); return true;
         }
         if (e.isShiftPressed() || e.isAltPressed()) return false;
@@ -1102,26 +1099,23 @@ public final class MotionActivity extends Activity
      * en este fotograma, o "→" en el fotograma siguiente (y el cabezal avanza ahí). Mantener presionado elige.
      */
     private TextView keyButton(LinearLayout c, final boolean blank) {
-        final String pref = blank ? "blankNext" : "keyNext";
         final TextView t = addBtn(c, "", "", null);
-        t.setOnClickListener(v -> {
-            boolean next = prefs.getBoolean(pref, false);
-            int f = next ? st.frame + 1 : st.frame;
-            JSONObject o = op("key", "l", st.layer, "f", f);
-            if (blank) try { o.put("blank", 1); } catch (JSONException ignored) { }
-            request(o);
-            if (next) select(st.layer, f);
-        });
+        t.setOnClickListener(v -> frameOp("key", blank));
         t.setOnLongClickListener(v -> {
             String a = blank ? "○" : "●", name = blank ? "clave vacío" : "fotograma clave";
             new AlertDialog.Builder(this, Theme.dialog())
                     .setTitle(blank ? "Fotograma clave vacío" : "Fotograma clave")
                     .setItems(new String[]{a + "   Insertar " + name + " aquí", a + "→  Insertar " + name + " en el fotograma siguiente"},
-                            (d, w) -> { prefs.edit().putBoolean(pref, w == 1).apply(); refreshKeyButtons(); })
+                            (d, w) -> setKeyNext(blank, w == 1))
                     .show();
             return true;
         });
         return t;
+    }
+
+    private void setKeyNext(boolean blank, boolean next) {
+        prefs.edit().putBoolean(blank ? "blankNext" : "keyNext", next).apply();
+        refreshKeyButtons();
     }
 
     private void refreshKeyButtons() {
@@ -1950,10 +1944,44 @@ public final class MotionActivity extends Activity
         stateChanged(null);
     }
 
+    /**
+     * Fotogramas desde el teclado (F5, F6, F7, con o sin Mayús), los botones y el menú Insertar: los tres hacen lo mismo,
+     * y si no se puede, se dice por qué (antes la tecla no hacía nada y parecía que no respondía).
+     */
     void frameOp(String name, boolean blank) {
-        JSONObject o = op(name, "l", st.layer, "f", st.frame);
-        if (blank) try { o.put("blank", 1); } catch (JSONException ignored) { }
-        request(o);
+        if (previewOpen()) return; // la vista previa tapa la línea de tiempo
+        if (playing) stopHere(); // como en Flash: se detiene y actúa donde quedó el cabezal
+        MDoc.Layer L = lay(st.layer);
+        if (L == null) return;
+        if (L.audio) { Ui.toast(this, "Esta capa es de sonido: elige una capa de dibujo"); return; }
+        int f = st.frame;
+        switch (name) {
+            case "key": insertKey(L, blank); return;
+            case "delFrame":
+                if (f >= L.len) { Ui.toast(this, "Aquí no hay fotograma que quitar: la capa termina antes"); return; }
+                break;
+            case "clearKey":
+                if (f == 0) { Ui.toast(this, "El primer fotograma siempre es clave"); return; }
+                if (!L.keys.containsKey(f)) { Ui.toast(this, "Este fotograma no es clave"); return; }
+                break;
+        }
+        request(op(name, "l", st.layer, "f", f));
+    }
+
+    /**
+     * Clave (o clave vacío) en el cabezal. Si ahí ya hay uno, o el botón está en "→", va en el fotograma siguiente y el
+     * cabezal avanza, como en Flash. Nunca reemplaza un clave que ya existe.
+     */
+    private void insertKey(MDoc.Layer L, boolean blank) {
+        int f = st.frame;
+        if (L.keys.containsKey(f) || prefs.getBoolean(blank ? "blankNext" : "keyNext", false)) f++;
+        if (L.keys.containsKey(f)) Ui.toast(this, "El fotograma " + (f + 1) + " ya es clave");
+        else {
+            JSONObject o = op("key", "l", st.layer, "f", f);
+            if (blank) try { o.put("blank", 1); } catch (JSONException ignored) { }
+            request(o);
+        }
+        if (f != st.frame) select(st.layer, f);
     }
 
     private void setFps(int v) { request(op("fps", "v", Math.max(1, Math.min(60, v)))); }

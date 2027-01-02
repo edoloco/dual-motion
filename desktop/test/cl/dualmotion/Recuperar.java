@@ -180,6 +180,17 @@ public final class Recuperar {
         java.awt.Rectangle r = new java.awt.Rectangle(java.awt.Toolkit.getDefaultToolkit().getScreenSize());
         javax.imageio.ImageIO.write(new java.awt.Robot().createScreenCapture(r), "png", new File("desktop/build/test", name));
     }
+    /** Una tecla apretada y soltada de verdad (Robot): pasa por la ventana y los menús. */
+    static void press(int vk, boolean shift) throws Exception {
+        java.awt.Robot r = new java.awt.Robot();
+        if (shift) r.keyPress(java.awt.event.KeyEvent.VK_SHIFT);
+        r.keyPress(vk); r.keyRelease(vk);
+        if (shift) r.keyRelease(java.awt.event.KeyEvent.VK_SHIFT);
+        Thread.sleep(250);
+        ui(() -> { });
+    }
+    /** Claves de la capa 0, su largo y dónde está el cabezal (desde 0). */
+    static String keys() { MDoc.Layer L = a.doc().layers.get(0); return L.keys.keySet() + " de " + L.len + ", en " + a.st().frame; }
     static void halt() { System.out.flush(); Runtime.getRuntime().halt(0); }
 
     /** Si un paso se cae, se ve por qué y termina (con la ventana abierta, el programa quedaba esperando para siempre). */
@@ -512,6 +523,47 @@ public final class Recuperar {
                     stroke(220, 130, 300, 60, 340, 130);
                     check(shapes() == 2 || j && shapes() == 1, "lápiz con la mesa al " + Math.round(z * 100) + " %" + (j ? ", uniendo" : "") + (e ? ", estilizando" : ""));
                 }
+                halt();
+                break;
+            case "teclas": // F5, F6 y F7 con el teclado de verdad: siempre hacen algo, también la primera vez
+                ui(() -> { a.submit(new JSONObject().put("op", "new")); a.select(0, 0); a.frame().toFront(); a.frame().requestFocus(); });
+                draw(0);
+                Thread.sleep(500);
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1] de 2, en 1") && shapes() == 1, "F7 en el primer fotograma: clave vacío en el siguiente " + keys());
+                press(java.awt.event.KeyEvent.VK_F6, false);
+                check(keys().equals("[0, 1, 2] de 3, en 2"), "F6 sobre un clave: otro en el siguiente " + keys());
+                press(java.awt.event.KeyEvent.VK_F5, false);
+                check(keys().equals("[0, 1, 2] de 4, en 2"), "F5 agrega un fotograma " + keys());
+                press(java.awt.event.KeyEvent.VK_F5, true);
+                check(keys().equals("[0, 1, 2] de 3, en 2"), "Mayús+F5 lo quita " + keys());
+                press(java.awt.event.KeyEvent.VK_F6, true);
+                check(keys().equals("[0, 1] de 3, en 2"), "Mayús+F6 quita el clave " + keys());
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2] de 3, en 2"), "F7 en un fotograma que no es clave: ahí mismo " + keys());
+                ui(() -> a.select(0, 0));
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2] de 3, en 1"), "si el siguiente ya es clave, pasa a él sin borrar nada " + keys());
+                ui(() -> a.select(0, 2));
+                menu(false, "Insertar");
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2, 3] de 4, en 3") && javax.swing.MenuSelectionManager.defaultManager().getSelectedPath().length == 0,
+                        "con un menú abierto, F7 lo cierra y actúa " + keys());
+                press(java.awt.event.KeyEvent.VK_F10, false);
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2, 3, 4] de 5, en 4"), "y después de F10 también " + keys());
+                ui(() -> { call("setKeyNext", true, true); a.submit(new JSONObject().put("op", "frame").put("l", 0).put("f", 9)); a.select(0, 6); });
+                press(java.awt.event.KeyEvent.VK_F7, false);
+                check(keys().equals("[0, 1, 2, 3, 4, 7] de 10, en 7"), "con el botón en \"○→ F7\", la tecla hace lo mismo que el botón " + keys());
+                ui(() -> { call("setKeyNext", true, false); a.select(0, 5); });
+                ui(() -> a.playHere());
+                press(java.awt.event.KeyEvent.VK_F5, false);
+                check(!a.playing() && a.doc().layers.get(0).len == 11, "reproduciendo, se detiene y actúa " + keys());
+                ui(() -> { a.submit(new JSONObject().put("op", "layerAdd").put("at", 1).put("audio", 1)); a.select(1, 0); });
+                int steps = a.doc().layers.get(0).len;
+                for (int vk : new int[]{java.awt.event.KeyEvent.VK_F5, java.awt.event.KeyEvent.VK_F6, java.awt.event.KeyEvent.VK_F7}) press(vk, false);
+                check(a.doc().layers.get(0).len == steps && a.st().frame == 0, "en una capa de sonido no cambia nada (avisa)");
+                window("teclas-aviso.png");
                 halt();
                 break;
             case "edicion": // cortar, copiar, pegar, botón derecho y transformar solo lo elegido
