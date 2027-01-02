@@ -1143,7 +1143,7 @@ public final class StageView extends View {
                 return;
             case State.PENCIL:
                 if (pts != null) {
-                    pts.add(new float[]{x, y});
+                    pts.add(new float[]{x, y, pressure});
                     finishPencil();
                 }
                 pts = null; temp = null;
@@ -1416,10 +1416,6 @@ public final class StageView extends View {
             float[] a = l.p.get(0), b = l.p.get(l.p.size() - 1);
             ea = nearEnd(a[0], a[1], null);
             eb = nearEnd(b[0], b[1], ea);
-            // una rayita más corta que la distancia de unión no se pega entera al mismo lugar
-            if (Trazo.length(l.p) < 2 * joinR()) {
-                if (ea != null && eb != null) { if (Math.hypot(ea.x - a[0], ea.y - a[1]) <= Math.hypot(eb.x - b[0], eb.y - b[1])) eb = null; else ea = null; }
-            }
             Trazo.stretch(l.p, ea == null ? null : new float[]{ea.x, ea.y}, eb == null ? null : new float[]{eb.x, eb.y});
         }
         temp.n = Trazo.fit(l, err);
@@ -1439,6 +1435,7 @@ public final class StageView extends View {
             temp.n[2] = temp.n[m + 2]; temp.n[3] = temp.n[m + 3];
             temp.n = java.util.Arrays.copyOf(temp.n, m);
             soften(temp.n, 0);
+            temp.n = Trazo.three(temp.n);
             temp.closed = true;
         }
         MDoc.Shape whole = k.shapes.get(at).copy();

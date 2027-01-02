@@ -60,8 +60,11 @@ final class Trazo {
 
     /** Curva por todos los puntos (Catmull-Rom centrípeta): un trazo rápido trae pocos puntos y no debe verse quebrado. */
     private static ArrayList<float[]> spline(ArrayList<float[]> raw, float step) {
-        ArrayList<float[]> q = new ArrayList<>();
-        for (float[] p : raw) if (q.isEmpty() || dist(q.get(q.size() - 1), p) > 1e-4f) q.add(p);
+        int dims = 3; // todos con presión o todos sin ella: lo que sigue supone puntos iguales
+        for (float[] p : raw) dims = Math.min(dims, p.length);
+        ArrayList<float[]> even = new ArrayList<>(), q = new ArrayList<>();
+        for (float[] p : raw) even.add(java.util.Arrays.copyOf(p, dims));
+        for (float[] p : even) if (q.isEmpty() || dist(q.get(q.size() - 1), p) > 1e-4f) q.add(p);
         int n = q.size();
         ArrayList<float[]> o = new ArrayList<>();
         o.add(q.get(0));
@@ -468,6 +471,7 @@ final class Trazo {
     private static Line straighten(Line l) {
         int n = l.p.size();
         if (l.closed && l.cut.length == 0) return l;
+        l = dropFalse(l);
         float[][] r = new float[n][];
         for (int i = 0; i < n; i++) r[i] = l.p.get(i);
         ArrayList<int[]> pcs = pieces(l);
@@ -488,6 +492,26 @@ final class Trazo {
         o.closed = l.closed;
         o.cut = l.cut;
         for (float[] z : r) o.p.add(z);
+        return o;
+    }
+
+    /** En una línea abierta, quita las esquinas que no lo son: si sin ella el tramo sigue casi recto, era un tirón. */
+    private static Line dropFalse(Line l) {
+        if (l.closed) return l;
+        ArrayList<Integer> c = new ArrayList<>();
+        for (int i : l.cut) c.add(i);
+        for (int i = 0; i < c.size(); ) {
+            int a = i == 0 ? 0 : c.get(i - 1), b = i + 1 < c.size() ? c.get(i + 1) : l.p.size() - 1;
+            float off = 0;
+            for (int j = a; j <= b; j++) off = Math.max(off, Math.abs(side(l.p.get(a), l.p.get(b), l.p.get(j))));
+            if (off > 0.05f * dist(l.p.get(a), l.p.get(b))) { i++; continue; }
+            c.remove(i);
+            i = 0;
+        }
+        Line o = new Line();
+        o.p = l.p;
+        o.cut = new int[c.size()];
+        for (int i = 0; i < o.cut.length; i++) o.cut[i] = c.get(i);
         return o;
     }
 
@@ -525,7 +549,27 @@ final class Trazo {
             o[i * 6 + 2] = (float) (in != null ? in[4] : x); o[i * 6 + 3] = (float) (in != null ? in[5] : y);
             o[i * 6 + 4] = (float) (out != null ? out[2] : x); o[i * 6 + 5] = (float) (out != null ? out[3] : y);
         }
-        return o;
+        return l.closed ? three(o) : o;
+    }
+
+    /** Una línea cerrada de menos de tres nodos no se dibuja cerrada (Render.contour): se parten sus curvas, sin cambiarlas. */
+    static float[] three(float[] n) {
+        while (n.length >= 12 && n.length < 18) {
+            int c = n.length / 6;
+            float[] o = new float[c * 12];
+            for (int i = 0; i < c; i++) {
+                int a = i * 6, b = (i + 1) % c * 6, k = i * 12, z = (i + 1) % c * 12;
+                for (int j = 0; j < 2; j++) {
+                    float p0 = n[a + j], p1 = n[a + 4 + j], p2 = n[b + 2 + j], p3 = n[b + j];
+                    float q0 = (p0 + p1) / 2, m = (p1 + p2) / 2, q2 = (p2 + p3) / 2, r0 = (q0 + m) / 2, r1 = (m + q2) / 2;
+                    o[k + j] = p0; o[k + 4 + j] = q0;
+                    o[k + 6 + j] = (r0 + r1) / 2; o[k + 8 + j] = r0; o[k + 10 + j] = r1;
+                    o[z + 2 + j] = q2;
+                }
+            }
+            n = o;
+        }
+        return n;
     }
 
     private static double[] xy(float[] p) { return new double[]{p[0], p[1]}; }
