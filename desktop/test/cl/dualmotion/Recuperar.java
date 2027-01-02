@@ -254,6 +254,10 @@ public final class Recuperar {
             Thread.sleep(200);
         }
         check(a.frame().isActive(), "la ventana tiene el teclado");
+        // si una tecla no hace lo esperado, el registro dice qué llegó de verdad
+        java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(e -> System.out.println("    " + e.paramString()), java.awt.AWTEvent.KEY_EVENT_MASK);
+        System.out.println("    foco: " + java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
+                + ", reproduciendo " + a.playing() + ", vista previa " + call("previewOpen") + ", " + keys());
     }
     /** Claves de la capa 0, su largo y dónde está el cabezal (desde 0). */
     static String keys() { MDoc.Layer L = a.doc().layers.get(0); return L.keys.keySet() + " de " + L.len + ", en " + a.st().frame; }
