@@ -254,7 +254,7 @@ en los dos teléfonos.
   escenario blanco era igual al fondo. Pintar el fondo vacío no cambia el color de ningún relleno existente.
 - GIF animado (`GifReader`, Java puro, probado píxel a píxel contra Pillow: transparencia, desecho 2 y 3,
   entrelazado, paletas locales, cuadros parciales): al importar una imagen que es GIF con varios cuadros, cada
-  cuadro se guarda como PNG de la biblioteca (uno por uno, máx. 400) y la orden `gifAdd {images, frames:[{img, o,
+  cuadro se guarda como PNG de la biblioteca (uno por uno; en los teléfonos, máx. 400) y la orden `gifAdd {images, frames:[{img, o,
   n}], name, at, f, x, y, w, h}` crea una capa nueva con un clave por cuadro desde el cabezal (cada cuadro dura lo
   que en el GIF, a los fps del documento). Un GIF de un cuadro entra como imagen normal. `Images.sendFile` ahora
   va en otro hilo, de a poco; el caché de imágenes suelta las menos usadas al pasar 1/6 de la memoria.
@@ -664,3 +664,8 @@ el código no usa `R`).
   Las formas dibujadas no lo usan (se mueven sus nodos). Todo pasa por `Shape.transform` y `Render.objMatrix`;
   `Render.bounds` ya lo cuenta, `rawBounds` no. Una versión anterior de la app lo ignora: dibuja el objeto sin girar.
 - `validateSel`: si al editar en medio de una interpolación se crea ahí el clave, lo elegido sigue elegido.
+
+## PC: sin límite de fotogramas (ene. 2027)
+- `TimelineView.clampScroll`: en los teléfonos la línea de tiempo llega hasta 60 fotogramas después del último; en el PC
+  (`MotionActivity.desk`) no tiene tope. Con el cabezal o un clave arrastrado al borde derecho sigue avanzando sola
+  (`onEdge`). Un GIF entra con todos sus cuadros en el PC (`Images.importGif`). Prueba: paso `largo` de `Recuperar`.

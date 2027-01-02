@@ -120,6 +120,29 @@ public final class Recuperar {
         ui(() -> { });
         return r[0];
     }
+    // ---- ayudas de "largo"
+    static Object tlField(String n) throws Exception { Field f = TimelineView.class.getDeclaredField(n); f.setAccessible(true); return f.get(field("tl")); }
+    static int tlCells() throws Exception { return (((TimelineView) field("tl")).getWidth() - (Integer) tlField("nameW")) / (Integer) tlField("cellW"); }
+    static int lastFrame() throws Exception { return (int) ((Float) tlField("scrollX") / (Integer) tlField("cellW")) + tlCells(); }
+    static void tlTouch(int action, float x, float y) throws Exception {
+        long now = System.currentTimeMillis();
+        ui(() -> ((TimelineView) field("tl")).onTouchEvent(MotionEvent.obtain(now, now, action, x, y, 0)));
+    }
+    /** Arrastra la grilla dx píxeles; con hold > 0, lleva el cabezal por la regla hasta el borde y espera ahí esos ms. */
+    static void tlDrag(float dx, int hold) throws Exception {
+        float w = ((TimelineView) field("tl")).getWidth(), x = hold > 0 ? (Integer) tlField("nameW") + 40 : w - 30, y = hold > 0 ? 5 : (Integer) tlField("headerH") + 60;
+        float x2 = hold > 0 ? w - 3 : x + dx;
+        tlTouch(MotionEvent.ACTION_DOWN, x, y);
+        tlTouch(MotionEvent.ACTION_MOVE, x2, y);
+        Thread.sleep(hold);
+        tlTouch(MotionEvent.ACTION_UP, x2, y);
+    }
+    /** Clic en la regla, cerca de la derecha. */
+    static void tlClick() throws Exception {
+        float w = ((TimelineView) field("tl")).getWidth();
+        tlTouch(MotionEvent.ACTION_DOWN, w - 100, 5);
+        tlTouch(MotionEvent.ACTION_UP, w - 100, 5);
+    }
     // ---- ayudas de "edicion"
     static void zoom(float s, float tx, float ty) throws Exception {
         float[] v = {s, tx, ty};
@@ -514,6 +537,28 @@ public final class Recuperar {
                 }
                 halt();
                 break;
+            case "largo": { // la línea de tiempo del PC no tiene límite de fotogramas
+                ui(() -> a.submit(new JSONObject().put("op", "new")));
+                ui(() -> a.select(0, 80));
+                key(KeyEvent.KEYCODE_F7);
+                check(a.doc().length() == 81, "la película llega al fotograma 81");
+                for (int i = 0; i < 20; i++) tlDrag(-1000, 0);
+                check(lastFrame() > 1000, "arrastrando la línea de tiempo se ve más allá del 141 (se ve hasta el " + lastFrame() + ")");
+                window("largo.png");
+                tlClick();
+                check(a.st().frame > 1000, "y ahí se puede poner el cabezal (" + (a.st().frame + 1) + ")");
+                int far = a.st().frame;
+                key(KeyEvent.KEYCODE_F7);
+                check(a.doc().length() == far + 1, "F7 crea el clave en el fotograma " + (far + 1));
+                ui(() -> a.select(0, 0));
+                tlDrag(5000, 3000);
+                check(a.st().frame > 30 + tlCells(), "con el cabezal en el borde, sigue avanzando solo (" + (a.st().frame + 1) + ")");
+                int stop = a.st().frame;
+                Thread.sleep(400);
+                check(a.st().frame == stop, "y al soltar se detiene");
+                halt();
+                break;
+            }
             case "edicion": // cortar, copiar, pegar, botón derecho y transformar solo lo elegido
                 ui(() -> {
                     a.submit(new JSONObject().put("op", "new"));
