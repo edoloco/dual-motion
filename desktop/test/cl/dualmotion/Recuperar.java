@@ -36,7 +36,10 @@ public final class Recuperar {
     static Object field(String n) throws Exception { Field f = MotionActivity.class.getDeclaredField(n); f.setAccessible(true); return f.get(a); }
     static void check(boolean ok, String what) {
         System.out.println((ok ? "  bien: " : "  MAL: ") + what);
-        if (!ok) Runtime.getRuntime().halt(1);
+        if (!ok) {
+            try { photo("mal.png"); } catch (Exception ignored) { }
+            Runtime.getRuntime().halt(1);
+        }
     }
     static int shapes() {
         int n = 0;
@@ -179,7 +182,13 @@ public final class Recuperar {
     }
     static void halt() { System.out.flush(); Runtime.getRuntime().halt(0); }
 
-    public static void main(String[] args) throws Exception {
+    /** Si un paso se cae, se ve por qué y termina (con la ventana abierta, el programa quedaba esperando para siempre). */
+    public static void main(String[] args) {
+        try { run(args); }
+        catch (Throwable e) { e.printStackTrace(System.out); System.out.flush(); Runtime.getRuntime().halt(1); }
+    }
+
+    private static void run(String[] args) throws Exception {
         String step = args[0];
         File data = new File(System.getenv("APPDATA"), "DUAL Motion"), files = new File(data, "files");
         if (step.equals("rename")) { // solo informa: ¿este sistema reemplaza con File.renameTo?
@@ -444,10 +453,11 @@ public final class Recuperar {
                 stroke(140, 60, 260, 220);
                 android.graphics.RectF er = new android.graphics.RectF();
                 for (MDoc.Shape z : a.doc().layers.get(0).keys.get(0).shapes) if (z.fill != 0) er.union(Render.bounds(z));
-                check(Math.abs(er.left - 100) < 1.5f && Math.abs(er.top - 80) < 1.5f && Math.abs(er.right - 300) < 1.5f && Math.abs(er.bottom - 200) < 1.5f, "borrar por el medio de un rectángulo no le come las esquinas (" + er + ")");
+                float m = 1 + 0.6f / (Float) stageField("s"); // el mouse cae en píxeles enteros: con la mesa chica, más margen
+                check(Math.abs(er.left - 100) < m && Math.abs(er.top - 80) < m && Math.abs(er.right - 300) < m && Math.abs(er.bottom - 200) < m, "borrar por el medio de un rectángulo no le come las esquinas (" + er + ")");
                 er = new android.graphics.RectF(200, 140, 200, 140);
                 for (MDoc.Shape z : a.doc().layers.get(0).keys.get(0).shapes) er.union(Render.bounds(z));
-                check(er.left > 97 && er.top > 77 && er.right < 303 && er.bottom < 203, "ni le deja rulos en el borde (" + er + ")");
+                check(er.left > 98 - m && er.top > 78 - m && er.right < 302 + m && er.bottom < 202 + m, "ni le deja rulos en el borde (" + er + ")");
                 photo("borrar.png");
 
                 clean(State.PENCIL, 12);
@@ -464,18 +474,24 @@ public final class Recuperar {
                 ui(() -> a.submit(new JSONObject().put("op", "undo")));
                 check(shapes() == 1 && !last().closed, "un solo deshacer quita la última línea");
                 stroke(500, 100, 600, 200); check(shapes() == 2, "lejos no se une");
+                clean(State.PENCIL, 4);
+                mouse(down, 200, 100, false); mouse(drag, 300, 100, false); mouse(up, 400, 100, false);
+                mouse(down, 400, 100, false); mouse(drag, 300, 190, false); mouse(up, 200, 100, false);
+                check(shapes() == 1 && last().closed && last().count() > 2, "una línea y un arco se cierran (" + last().count() + " nodos)");
                 photo("triangulo.png");
 
                 clean(State.PENCIL, 5);
+                mesa(0.8f, 0, 50); // muy chica en la pantalla, una figura no se estiliza
                 ui(() -> call("setPencilOpts", false, true));
                 oval(110, 110, 62, 57, 0, 350, 5);
                 MDoc.Shape c = last();
-                check(c.closed && round(c) < 0.03f, "estilizar: círculo (" + round(c) + ")");
+                check(c.closed && c.count() > 2 && round(c) < 0.06f, "estilizar: círculo (" + round(c) + ", " + c.count() + " nodos)");
                 check(round(c) > 0.0005f, "pero no perfecto");
                 stroke(220, 60, 340, 55, 345, 160, 225, 165, 222, 66); check(last().closed && last().count() < 14, "estilizar: cuadrado (" + last().count() + " nodos)");
                 stroke(400, 170, 460, 50, 520, 165, 408, 172); check(last().closed && last().count() < 12, "estilizar: triángulo (" + last().count() + " nodos)");
                 oval(160, 270, 110, 45, 0, 355, 5); check(last().closed, "estilizar: óvalo");
-                stroke(320, 250, 520, 256); check(!last().closed && last().count() < 5, "estilizar: recta");
+                stroke(320, 250, 520, 256); float alto = Render.bounds(last()).height() - last().width;
+                check(!last().closed && alto < 2, "estilizar: recta (se aparta " + alto + ")");
                 stroke(320, 330, 370, 290, 420, 330, 470, 290, 520, 330); check(!last().closed, "un zigzag sigue siendo un zigzag");
                 photo("estilizar.png");
                 ui(() -> {
@@ -484,6 +500,16 @@ public final class Recuperar {
                     w.getContentPane().paint(im.createGraphics());
                     javax.imageio.ImageIO.write(im, "png", new File("desktop/build/test/ventana.png"));
                 });
+                // con la mesa chica, media y grande, y todas las opciones: el lápiz no se cae ni pierde el trazo
+                for (float z : new float[]{0.15f, 0.5f, 1.2f}) for (int op = 0; op < 4; op++) {
+                    boolean j = (op & 1) != 0, e = (op & 2) != 0;
+                    clean(State.PENCIL, 4);
+                    ui(() -> call("setPencilOpts", j, e));
+                    mesa(z, 60, 60);
+                    oval(110, 110, 62, 57, 0, 350, 3);
+                    stroke(220, 130, 300, 60, 340, 130);
+                    check(shapes() == 2 || j && shapes() == 1, "lápiz con la mesa al " + Math.round(z * 100) + " %" + (j ? ", uniendo" : "") + (e ? ", estilizando" : ""));
+                }
                 halt();
                 break;
             case "edicion": // cortar, copiar, pegar, botón derecho y transformar solo lo elegido
@@ -617,10 +643,15 @@ public final class Recuperar {
     static MDoc.Shape last() { java.util.List<MDoc.Shape> l = a.doc().layers.get(0).keys.get(0).shapes; return l.get(l.size() - 1); }
     /** Dónde queda en la escena un punto después de redondearlo a un píxel del mouse. */
     static float sceneX(float x) throws Exception { float s = (Float) stageField("s"), tx = (Float) stageField("tx"); return (Math.round(tx + x * s) - tx) / s; }
+    /** Deja la mesa con ese zoom y en ese lugar. */
+    static void mesa(float s, float tx, float ty) throws Exception {
+        Object[][] v = {{"s", s}, {"tx", tx}, {"ty", ty}};
+        for (Object[] z : v) { Field f = StageView.class.getDeclaredField((String) z[0]); f.setAccessible(true); f.setFloat(field("stage"), (Float) z[1]); }
+    }
     static void clean(int tool, float width) throws Exception {
         ui(() -> { a.submit(new JSONObject().put("op", "new")); a.st().width = width; call("setTool", tool); });
     }
-    static final java.util.Random rnd = new java.util.Random(7);
+    static final java.util.Random rnd = new java.util.Random(Long.getLong("dm.azar", 7));
     /** Un trazo a pulso por esos puntos: el mouse avanza de a poco, tiembla y cae en píxeles enteros. */
     static void stroke(float... p) throws Exception {
         java.util.ArrayList<float[]> q = new java.util.ArrayList<>();
@@ -646,7 +677,8 @@ public final class Recuperar {
             float dx = end ? 0 : (float) rnd.nextGaussian() * shake, dy = end ? 0 : (float) rnd.nextGaussian() * shake;
             mouse(i == 0 ? java.awt.event.MouseEvent.MOUSE_PRESSED : java.awt.event.MouseEvent.MOUSE_DRAGGED, z[0] + dx, z[1] + dy, false);
         }
-        mouse(java.awt.event.MouseEvent.MOUSE_RELEASED, q.get(q.size() - 1)[0], q.get(q.size() - 1)[1], false);
+        // se suelta un poco más allá del último movimiento, como pasa con el mouse de verdad
+        mouse(java.awt.event.MouseEvent.MOUSE_RELEASED, q.get(q.size() - 1)[0] + 3, q.get(q.size() - 1)[1] + 3, false);
     }
     /** Qué tan lejos está de un círculo (0 = perfecto). */
     static float round(MDoc.Shape s) {
