@@ -90,7 +90,7 @@ final class Menus extends View {
         item(m, "Copiar", "Ctrl+C", a::editCopy);
         item(m, "Pegar", "Ctrl+V", a::editPaste);
         line(m);
-        item(m, "Seleccionar todo", "", () -> a.keyTapped(a.st().layer, a.st().frame));
+        item(m, "Seleccionar todo", "", () -> a.selectAll());
         item(m, "Borrar lo seleccionado", "Supr", () -> a.cmd("delSel")).setEnabled(a.hasSel() || a.hasRange());
         JMenu o = sub(m, "Ordenar lo seleccionado");
         o.setEnabled(a.hasSel());

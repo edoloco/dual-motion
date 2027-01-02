@@ -3496,10 +3496,12 @@ public final class MotionActivity extends Activity
         }
     }
     @Override public void keyTapped(int layer, int frame) {
-        // como en Flash: elegir el fotograma selecciona su contenido (con la flecha, para verlo y moverlo o borrarlo)
-        if (st.tool != State.SEL && st.tool != State.SUB && st.tool != State.FREE) setTool(State.SEL);
-        cmd("selAll");
+        // como en Flash, elegir el fotograma selecciona su contenido, pero solo con una herramienta de selección: con las
+        // demás (lápiz, pincel…) se sigue con la misma y sin elegir nada, para que cambiar el color no pinte lo ya dibujado
+        if (st.tool == State.SEL || st.tool == State.SUB || st.tool == State.FREE) cmd("selAll");
     }
+    /** Edición › Seleccionar todo: aquí sí se pide elegir, así que sin una herramienta de selección pasa a la flecha. */
+    void selectAll() { toArrow(); cmd("selAll"); }
     @Override public void moveLayer(int from, int to) {
         if (from < 0 || to < 0 || from >= T().size() || to >= T().size() || from == to) return;
         request(op("layerMove", "l", from, "to", to));
