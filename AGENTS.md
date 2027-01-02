@@ -479,10 +479,21 @@ el código no usa `R`).
   ese quedaba como hijo del que se cerraba y desaparecía: "Renombrar" no hacía nada). Enter en un `EditText` de una
   línea dispara el botón de aceptar.
 
-## Pincel liso (sin dientes de sierra)
-- El pincel y el borrador pasan por una máscara de píxeles y vuelven a vector (`Brush.vectorize`). El borde
-  trazado es una escalera: `Brush.smoothLoop` lo suaviza (puntos medios + 2 pasadas 1-2-1), `Fill.simplify(…, 0.6)`
-  y cada punto queda con manillas Catmull-Rom (acortadas en las puntas). La máscara del pincel va a ≥ 2 px por unidad.
+## Mano alzada lisa (`Trazo`, compartido; solo geometría)
+- `Trazo.prepare/steady`: puntos parejos por una curva que pasa por todos (un trazo rápido trae pocos), promedio
+  gaussiano que no encoge y esquinas respetadas (`corners`: el giro está en un punto). Alcance `StageView.steadyR`:
+  9 dp el pincel, 5 dp el lápiz. `Trazo.fit` lo pasa a pocas curvas Bézier (Schneider).
+- El pincel y el borrador pasan por una máscara de píxeles y vuelven a vector (`Brush.vectorize`): el borde es una
+  escalera y `Trazo.outline` lo deja liso, sin tocar las esquinas de verdad. La máscara del pincel va a ≥ 2 px por unidad.
+- Lápiz, dos opciones en el panel (`State.penJoin`, `penStyle`; apagadas de fábrica), `StageView.finishPencil`:
+  - **Unir puntos cercanos**: si el comienzo y el final quedan a `joinR()` (14 dp + grosor) se cierra la línea, sin
+    relleno; si una punta queda cerca de la punta libre de otra línea del mismo color y grosor, pasan a ser una
+    (orden `replace`, un solo ↶); con otro color o grosor solo se tocan. Un círculo azul muestra dónde se va a unir.
+  - **Estilizar figuras** (`Trazo.stylize`): círculo, óvalo, rectángulo, cuadrado, triángulo y tramos rectos; queda
+    un 15 % de lo dibujado (`KEEP`). Lo que no reconoce queda como se dibujó.
+- Mayús al dibujar (`StageView.even`): Óvalo y Rectángulo del mismo ancho que alto (según lo que se ve, aunque el
+  clave esté estirado) y Línea cada 45°.
+- Prueba: paso `dibujo` de `desktop/test/run.sh` (deja fotos en `desktop/build/test`).
 
 ## Espacio = mano; tocar el punto del clave selecciona su contenido
 - Mantener presionado el espacio activa la Mano; al soltarlo vuelve la herramienta anterior (`spaceTool`).

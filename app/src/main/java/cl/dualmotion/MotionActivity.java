@@ -974,6 +974,33 @@ public final class MotionActivity extends Activity
         return box;
     }
 
+    // ---- opciones del lápiz
+    private LinearLayout pencilBox;
+    private TextView joinL, styleL;
+
+    private View buildPencilBox() {
+        pencilBox = new LinearLayout(this);
+        pencilBox.setOrientation(LinearLayout.VERTICAL);
+        pencilBox.setPadding(0, dp(8), 0, 0);
+        pencilBox.addView(Ui.label(this, "Opciones del lápiz", 12, Ui.INK2));
+        joinL = Ui.sym(this, "", "Une las puntas que quedan cerca: cierra la figura o sigue otra línea", () -> setPencilOpts(!st.penJoin, st.penStyle));
+        styleL = Ui.sym(this, "", "Empareja un poco lo dibujado: círculos, óvalos, rectángulos, triángulos y rectas", () -> setPencilOpts(st.penJoin, !st.penStyle));
+        for (TextView t : new TextView[]{joinL, styleL}) {
+            t.setTextSize(12);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(34));
+            lp.topMargin = dp(4);
+            pencilBox.addView(t, lp);
+        }
+        return pencilBox;
+    }
+
+    private void setPencilOpts(boolean join, boolean style) {
+        st.penJoin = join;
+        st.penStyle = style;
+        prefs.edit().putBoolean("penJoin", join).putBoolean("penStyle", style).apply();
+        stateChanged(null);
+    }
+
     private void setFillOpts(int tol, int gap, boolean all) {
         st.tol = Math.max(0, Math.min(120, tol));
         st.gap = Math.max(0, Math.min(8, gap));
@@ -1262,6 +1289,7 @@ public final class MotionActivity extends Activity
         col.addView(brushBox);
         eraseBox = modeBox("Modo del borrador", Brush.ERASE_MODES, false);
         col.addView(eraseBox);
+        col.addView(buildPencilBox());
 
         divider(col);
         widthLabel = Ui.label(this, "", 12, Ui.INK2);
@@ -4015,6 +4043,13 @@ public final class MotionActivity extends Activity
             for (int i = 0; i < brushBtns.length; i++) brushBtns[i].setTextColor(i == st.brushMode ? Ui.ORANGE : Ui.INK);
             for (int i = 0; i < eraseBtns.length; i++) eraseBtns[i].setTextColor(i == st.eraseMode ? Ui.ORANGE : Ui.INK);
         }
+        if (pencilBox != null) {
+            pencilBox.setVisibility(st.tool == State.PENCIL ? View.VISIBLE : View.GONE);
+            joinL.setText("Unir puntos cercanos: " + (st.penJoin ? "sí" : "no"));
+            joinL.setTextColor(st.penJoin ? Ui.ORANGE : Ui.INK);
+            styleL.setText("Estilizar figuras: " + (st.penStyle ? "sí" : "no"));
+            styleL.setTextColor(st.penStyle ? Ui.ORANGE : Ui.INK);
+        }
         if (bucketBox != null) {
             bucketBox.setVisibility(st.tool == State.BUCKET ? View.VISIBLE : View.GONE);
             tolL.setText("Tolerancia " + st.tol);
@@ -5652,6 +5687,8 @@ public final class MotionActivity extends Activity
         st.fillAll = prefs.getBoolean("fillAll", false);
         st.brushMode = prefs.getInt("brushMode", 0);
         st.eraseMode = prefs.getInt("eraseMode", 0);
+        st.penJoin = prefs.getBoolean("penJoin", false);
+        st.penStyle = prefs.getBoolean("penStyle", false);
     }
 
     // ================================================================ piezas pequeñas

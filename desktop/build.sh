@@ -3,7 +3,7 @@
 # comparte tal cual. Deja desktop/build/jar/dualmotion.jar (ejecutable con: java -jar dualmotion.jar).
 set -e
 cd "$(dirname "$0")/.."
-SHARED="PcSync MDoc DocIO State GifReader Render Fill Brush Movie StageView TimelineView PlayerBar ColorMixer FileXfer Images Sounds Net Ui Theme Files Notice Crash MotionActivity"
+SHARED="PcSync MDoc DocIO State GifReader Render Fill Trazo Brush Movie StageView TimelineView PlayerBar ColorMixer FileXfer Images Sounds Net Ui Theme Files Notice Crash MotionActivity"
 rm -rf desktop/build
 mkdir -p desktop/build/classes desktop/build/jar
 FILES=$(find desktop/src -name '*.java' | sort)
