@@ -107,6 +107,22 @@ public class Bitmap {
         return b;
     }
 
+    /** La transparencia con el desenfoque de p; offset = dónde queda respecto de esta imagen (más grande, por el borde). */
+    public Bitmap extractAlpha(Paint p, int[] offset) {
+        float rad = p != null && p.mask instanceof BlurMaskFilter ? ((BlurMaskFilter) p.mask).radius : 0;
+        int pad = rad > 0 ? (int) Math.ceil(rad * 3) + 2 : 0, w = getWidth(), W = w + pad * 2, H = getHeight() + pad * 2;
+        if (offset != null) offset[0] = offset[1] = -pad;
+        if (pad == 0) return extractAlpha();
+        int[] s = ((DataBufferInt) img.getRaster().getDataBuffer()).getData();
+        float[] a = new float[W * H];
+        for (int i = 0; i < s.length; i++) a[(i / w + pad) * W + i % w + pad] = (s[i] >>> 24) / 255f;
+        Canvas.blur(a, W, H, rad);
+        Bitmap b = createBitmap(W, H, Config.ALPHA_8);
+        int[] t = ((DataBufferInt) b.img.getRaster().getDataBuffer()).getData();
+        for (int i = 0; i < t.length; i++) t[i] = Math.max(0, Math.min(255, Math.round(a[i] * 255))) * 0x01010101;
+        return b;
+    }
+
     public Bitmap copy(Config cfg, boolean mutable) {
         Bitmap b = createBitmap(getWidth(), getHeight(), cfg);
         Graphics2D g = b.img.createGraphics();

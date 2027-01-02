@@ -235,6 +235,27 @@ public final class Recuperar {
         r.closed = true; r.fill = 0xFFF57C1F; r.stroke = 0; r.width = 0;
         return r;
     }
+    static MDoc.Layer layer0() { return a.doc().layers.get(0); }
+    /** El fotograma 1 a tamaño real. */
+    static int[] big(MDoc d) {
+        Bitmap b = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888);
+        b.eraseColor(0xFFFFFFFF);
+        Render.frame(new Canvas(b), d, 0, true, false, 1);
+        return b.awt().getRGB(0, 0, 1280, 720, null, 0, 1280);
+    }
+    /** La mayor diferencia de color entre dos imágenes. */
+    static int gap(int[] p, int[] q) {
+        int m = 0;
+        for (int i = 0; i < p.length; i++) for (int s = 0; s < 24; s += 8) m = Math.max(m, Math.abs((p[i] >> s & 255) - (q[i] >> s & 255)));
+        return m;
+    }
+    static int pixel(int x, int y) { return big(a.doc())[y * 1280 + x]; }
+    static boolean dark(int x, int y) { return pixel(x, y) == 0xFF000000; }
+    static MDoc reopen() throws Exception {
+        MDoc d = new MDoc();
+        d.loadStream(new java.io.StringReader(DocIO.capture(a.doc(), null).asString()));
+        return d;
+    }
     static MDoc.Key k0() { Render.use(a.doc()); return a.doc().layers.get(0).keys.get(0); }
     static String sel() throws Exception { return stageField("sel").toString(); }
     static String where(int i) { return "" + Render.bounds(k0().shapes.get(i)); }
@@ -451,6 +472,115 @@ public final class Recuperar {
                 mouse(up, 300, 250, true);
                 halt();
                 break;
+            case "efectos": { // resplandor y sombra de la capa: parejos para todo lo que tenga; los de un objeto siguen valiendo
+                ui(() -> {
+                    a.submit(op("new"));
+                    a.submit(op("add", "l", 0, "f", 0, "s", box(200).toJson()));
+                    a.submit(op("add", "l", 0, "f", 0, "s", box(600).toJson()));
+                    call("cmd", "selAll");
+                });
+                android.view.View layB = (android.view.View) field("fxLayBtn"), selB = (android.view.View) field("fxSelBtn");
+                ui(() -> call("toggleFx", false));
+                check(layer0().fx.shadC != 0 && !layer0().keys.get(0).shapes.get(0).hasFx(), "de fábrica el panel le pone la sombra a la capa, no a los objetos");
+                check(a.hasSel(), "y lo elegido sigue elegido");
+                ui(() -> a.submit(op("layer", "l", 0, "fx", new JSONObject().put("shadow", new JSONObject().put("c", 0xFF000000).put("s", 0).put("d", 40).put("a", 180)))));
+                check(dark(320, 150) && dark(720, 150), "los dos objetos llevan la misma sombra");
+                ui(() -> a.submit(op("add", "l", 0, "f", 0, "s", box(1000).toJson())));
+                check(dark(1120, 150), "lo que se dibuja después también");
+                ui(() -> a.submit(op("xf", "l", 0, "f", 0, "r", 90, "sx", 1, "sy", 1, "px", 650, "py", 150)));
+                check(dark(720, 150) && !dark(650, 220), "con el clave girado la sombra cae para el mismo lado");
+                ui(() -> { call("request", op("undo")); call("request", op("undo")); });
+                check(shapes() == 2 && dark(720, 150), "deshacer no toca el efecto");
+
+                // un objeto con su propia sombra (así vienen los proyectos antiguos)
+                ui(() -> {
+                    MDoc.Shape own = box(600);
+                    own.shadC = 0xFF0000FF; own.shadS = 0; own.shadD = 40; own.shadA = 90;
+                    a.submit(op("set", "l", 0, "f", 0, "is", new JSONArray().put(1), "ss", new JSONArray().put(own.toJson())));
+                });
+                check(dark(320, 150) && !dark(720, 150) && pixel(650, 220) == 0xFF0000FF, "el que tiene su propia sombra usa la suya, sin la de la capa");
+                MDoc back = reopen();
+                check(back.layers.get(0).fx.sameFx(layer0().fx) && back.layers.get(0).keys.get(0).shapes.get(1).shadC == 0xFF0000FF
+                        && java.util.Arrays.equals(big(back), big(a.doc())), "se guarda y se abre igual");
+                ui(() -> a.submit(op("layer", "l", 0, "fx", new JSONObject().put("shadow", new JSONObject().put("c", 0)))));
+                check(!dark(320, 150) && pixel(650, 220) == 0xFF0000FF, "sin efecto en la capa, el del objeto queda como siempre");
+
+                // resplandor: donde se enciman las figuras no se acumula
+                ui(() -> { a.submit(op("new")); a.submit(op("add", "l", 0, "f", 0, "s", box(600).toJson()));
+                    a.submit(op("layer", "l", 0, "fx", new JSONObject().put("glow", new JSONObject().put("c", 0xFF0000FF).put("s", 30).put("i", 1)))); });
+                int[] one = big(a.doc());
+                ui(() -> { for (int i = 0; i < 4; i++) a.submit(op("add", "l", 0, "f", 0, "s", box(600).toJson())); });
+                int[] five = big(a.doc());
+                check(gap(one, five) <= 10, "cinco figuras encimadas brillan lo mismo que una (diferencia " + gap(one, five) + " de 255)");
+                check(pixel(590, 150) != 0xFFFFFFFF && pixel(400, 150) == 0xFFFFFFFF, "y el resplandor se ve alrededor (" + Integer.toHexString(pixel(590, 150)) + ")");
+                MDoc.Shape solo = box(600);
+                solo.glowC = 0xFF0000FF; solo.glowS = 30;
+                MDoc alone = new MDoc();
+                alone.apply(op("add", "l", 0, "f", 0, "s", solo.toJson()));
+                int worst = gap(big(alone), one);
+                check(worst <= 10, "el mismo efecto se ve igual en la capa que en el objeto (diferencia máxima " + worst + " de 255)");
+
+                // dentro de un símbolo y al separarlo
+                ui(() -> {
+                    a.submit(op("new"));
+                    a.submit(op("add", "l", 0, "f", 0, "s", box(600).toJson()));
+                    a.submit(op("toSym", "l", 0, "f", 0, "is", new JSONArray().put(0), "id", "sfx"));
+                    a.submit(op("layer", "l", 0, "sym", "sfx", "fx", new JSONObject().put("shadow", new JSONObject().put("c", 0xFF000000).put("s", 0).put("d", 40).put("a", 180))));
+                });
+                check(dark(720, 150), "la capa de un símbolo también puede tener sombra");
+                ui(() -> a.submit(op("breakApart", "l", 0, "f", 0, "is", new JSONArray().put(0))));
+                check(dark(720, 150), "y al separarlo no se pierde");
+
+                // unir escenas: una capa con sombra y otra sin sombra no comparten fila
+                MDoc plain = new MDoc(), lit2 = new MDoc();
+                for (MDoc q : new MDoc[]{plain, lit2}) q.apply(op("add", "l", 0, "f", 0, "s", box(600).toJson()));
+                lit2.apply(op("layer", "l", 0, "fx", new JSONObject().put("shadow", new JSONObject().put("c", 0xFF000000))));
+                Join jn = new Join("unida", 1280, 720, plain.fps);
+                jn.add(plain); jn.add(lit2); jn.add(lit2);
+                MDoc un = jn.done();
+                int withFx = 0;
+                for (MDoc.Layer ul : un.layers) if (ul.fx.hasFx()) withFx++;
+                check(un.layers.size() == 2 && withFx == 1, "al unir escenas cada capa conserva su efecto");
+
+                // la mesa: lo que se ve mientras se mueve y lo guardado como imagen son iguales
+                ui(() -> {
+                    a.submit(op("new"));
+                    for (int i = 0; i < 4; i++) a.submit(op("add", "l", 0, "f", 0, "s", box(250 + i * 130).toJson()));
+                    a.submit(op("layer", "l", 0, "fx", new JSONObject().put("glow", new JSONObject().put("c", 0xC0FF2020).put("s", 30).put("i", 2))
+                            .put("shadow", new JSONObject().put("c", 0xBF000000).put("s", 12).put("d", 45).put("a", 120))));
+                });
+                Bitmap[] shot = new Bitmap[2];
+                for (int i = 0; i < 2; i++) { // 0 = recién cambiado (se dibuja en vivo), 1 = ya guardado como imagen
+                    final int n2 = i;
+                    ui(() -> {
+                        StageView v = (StageView) field("stage");
+                        if (n2 == 0) { java.lang.reflect.Method dc = StageView.class.getDeclaredMethod("dropCache"); dc.setAccessible(true); dc.invoke(v); }
+                        shot[n2] = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+                        v.draw(new Canvas(shot[n2]));
+                    });
+                    Thread.sleep(600);
+                }
+                for (int i = 0; i < 2; i++) javax.imageio.ImageIO.write(shot[i].awt(), "png", new File("desktop/build/test", "efectos-mesa-" + i + ".png"));
+                int far = 0;
+                for (int y = 0; y < shot[0].getHeight(); y += 2) for (int x = 0; x < shot[0].getWidth(); x += 2)
+                    for (int s = 0; s < 24; s += 8) far = Math.max(far, Math.abs((shot[0].getPixel(x, y) >> s & 255) - (shot[1].getPixel(x, y) >> s & 255)));
+                check(stageField("cacheKey") != null && far <= 12, "la mesa muestra lo mismo en vivo que desde la imagen guardada (diferencia " + far + ")");
+                long t0 = System.nanoTime();
+                for (int i = 0; i < 20; i++) big(a.doc());
+                System.out.println("  un fotograma con los dos efectos: " + (System.nanoTime() - t0) / 20_000_000 + " ms");
+                ui(() -> { layB.performClick(); ((android.view.View) field("glowSign")).performClick(); ((android.view.View) field("shadSign")).performClick(); });
+                ui(() -> {
+                    android.view.View v = layB;
+                    while (!(v instanceof android.widget.ScrollView)) v = v.getParentGroup();
+                    ((android.widget.ScrollView) v).scrollTo(0, 420);
+                });
+                window("efectos-capa.png");
+                photo("efectos-capa-mesa.png");
+                ui(selB::performClick);
+                check(!layer0().keys.get(0).shapes.get(0).hasFx(), "cambiar de «capa» a «elegido» no cambia el dibujo");
+                halt();
+                break;
+            }
             case "interfaz": // barra de menús, avance de la descarga, versión y efectos
                 ui(() -> Notice.progress("Descargando la versión nueva: 30 %", 0.3f, null));
                 window("barra-30.png");
@@ -490,6 +620,7 @@ public final class Recuperar {
                 check(shapes() == n + 1, "Edición › Pegar");
                 menu(true, "Edición", "Seleccionar todo");
 
+                ui(() -> ((android.view.View) field("fxSelBtn")).performClick()); // el efecto de un objeto, como siempre
                 java.util.List<?> rows = (java.util.List<?>) field("fxRows");
                 android.view.View body = (android.view.View) field("glowBody"), sign = (android.view.View) field("glowSign");
                 check(body.getVisibility() == android.view.View.GONE, "los efectos parten minimizados");

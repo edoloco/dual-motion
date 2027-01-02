@@ -90,7 +90,11 @@ public class Canvas {
         Graphics2D og = off.createGraphics();
         og.translate(-db.x, -db.y);
         og.transform(cur);
-        stack.add(new Object[]{cur, g.getClip(), g, off, db, Math.max(0, Math.min(255, alpha))});
+        stack.add(new Object[]{cur, g.getClip(), g, off, db, Math.max(0, Math.min(255, alpha)), base, layerMode});
+        layerMode = AlphaComposite.SRC_OVER;
+        AffineTransform in = AffineTransform.getTranslateInstance(-db.x, -db.y); // getMatrix y las capas de adentro cuentan desde aquí
+        in.concatenate(base);
+        base = in;
         if (g.getClip() != null) og.setClip(g.getClip());
         g = og;
         hints(aaOn);
@@ -99,8 +103,15 @@ public class Canvas {
     public int saveLayerAlpha(RectF r, int alpha) {
         return r == null ? saveLayerAlpha(-1e5f, -1e5f, 1e5f, 1e5f, alpha) : saveLayerAlpha(r.left, r.top, r.right, r.bottom, alpha);
     }
-    public int saveLayer(RectF r, Paint p) { return saveLayerAlpha(r, p == null ? 255 : p.getAlpha()); }
-    public int saveLayer(float l, float t, float r, float b, Paint p) { return saveLayerAlpha(l, t, r, b, p == null ? 255 : p.getAlpha()); }
+    /** Cómo se pega la próxima capa al cerrarse (el Xfermode del Paint de saveLayer). */
+    private int layerMode = AlphaComposite.SRC_OVER;
+    public int saveLayer(RectF r, Paint p) {
+        return r == null ? saveLayer(-1e5f, -1e5f, 1e5f, 1e5f, p) : saveLayer(r.left, r.top, r.right, r.bottom, p);
+    }
+    public int saveLayer(float l, float t, float r, float b, Paint p) {
+        layerMode = ((AlphaComposite) composite(p)).getRule();
+        return saveLayerAlpha(l, t, r, b, p == null ? 255 : p.getAlpha());
+    }
 
     public void restore() {
         if (stack.isEmpty()) return;
@@ -108,12 +119,14 @@ public class Canvas {
         if (s.length > 2) { // cerrar una capa: se pega con su transparencia
             g.dispose();
             g = (Graphics2D) s[2];
+            hints(aaOn); // adentro pudo cambiar el suavizado: que g y aaOn sigan de acuerdo
             BufferedImage off = (BufferedImage) s[3];
             Rectangle db = (Rectangle) s[4];
             int a = (Integer) s[5];
             g.setTransform(new AffineTransform());
             Composite was = g.getComposite();
-            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, a / 255f));
+            g.setComposite(AlphaComposite.getInstance((Integer) s[7], a / 255f));
+            base = (AffineTransform) s[6];
             g.drawImage(off, db.x, db.y, null);
             g.setComposite(was);
         }
@@ -271,10 +284,7 @@ public class Canvas {
         int n = px.length;
         float[] a = new float[n], orig = bm.style == BlurMaskFilter.Blur.OUTER || bm.style == BlurMaskFilter.Blur.INNER ? new float[n] : null;
         for (int i = 0; i < n; i++) { a[i] = (px[i] >>> 24) / 255f; if (orig != null) orig[i] = a[i]; }
-        float sigma = rad * 0.57735f + 0.5f;
-        int box = Math.max(1, (int) Math.round(Math.sqrt(12 * sigma * sigma / 3 + 1)));
-        float[] tmp = new float[n];
-        for (int k = 0; k < 3; k++) { boxH(a, tmp, db.width, db.height, box / 2); boxV(tmp, a, db.width, db.height, box / 2); }
+        blur(a, db.width, db.height, rad);
         int col = p.color, ca = col >>> 24, cr = (col >> 16) & 0xFF, cg = (col >> 8) & 0xFF, cb = col & 0xFF;
         for (int i = 0; i < n; i++) {
             float v = a[i];
@@ -291,6 +301,14 @@ public class Canvas {
         g.drawImage(off, db.x, db.y, null);
         g.setComposite(was);
         g.setTransform(keep);
+    }
+
+    /** Desenfoque de radio rad (en píxeles), como el de BlurMaskFilter. */
+    static void blur(float[] a, int w, int h, float rad) {
+        float sigma = rad * 0.57735f + 0.5f;
+        int box = Math.max(1, (int) Math.round(Math.sqrt(12 * sigma * sigma / 3 + 1)));
+        float[] tmp = new float[a.length];
+        for (int k = 0; k < 3; k++) { boxH(a, tmp, w, h, box / 2); boxV(tmp, a, w, h, box / 2); }
     }
 
     private static void boxH(float[] s, float[] d, int W, int H, int r) {

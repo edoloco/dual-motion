@@ -28,6 +28,7 @@ vacío.
 2. **Java, sin AndroidX ni librerías externas.** `minSdk 28`, `targetSdk 34`, AGP 8.5.2.
 3. **Cada envío a `main` compila y publica** `DualMotion.apk` en Releases (`.github/workflows/build.yml`).
    Antes de subir: `git fetch` + `rebase` sobre `main`. Cambios solo en `.md` no publican.
+   Las versiones se compilan de a una (`concurrency`): si se unen varios cambios seguidos, sale una versión con todos.
 4. La llave `app/debug.keystore` es fija (la misma de ChronOS) para que cada versión se instale encima.
 5. Textos para el usuario en español de Chile, cortos. Comentarios del código en español.
 
@@ -326,6 +327,14 @@ en los dos teléfonos.
   papel cebolla ni modo contorno. Se interpolan en `lerpShape` (el ángulo por el camino corto). Panel "Efectos"
   en propiedades (con algo elegido); el principal manda `moCmd {c:"fx", fx}` y la mesa aplica `StageView.setFx` a
   todo lo elegido (orden `set`). `moSel` lleva los efectos del primero elegido (`fx`).
+- Efectos de la **capa** (`Layer.fx`, clase `MDoc.Fx`, la misma base de `Shape`; JSON "gl" y "sh" en la capa; orden
+  `layer {l, fx}`): lo que ofrece de fábrica el panel ("Toda la capa" / "Solo lo elegido", `fxOfSel`). Los lleva todo lo que haya
+  en la capa, sin interpolarse. `Render.under` toma la silueta de la capa entera, la desenfoca una vez y la pinta debajo: no
+  se acumula donde las figuras se enciman, y el ángulo y las medidas no cambian aunque el clave esté girado o estirado.
+  Un objeto con efecto propio usa el suyo (`Tools.own`), por separado en sombra y resplandor: así los proyectos antiguos se
+  ven idénticos. Para dibujar una capa usar `Render.layer`, no `Render.pose`. Separar un símbolo pasa los efectos de sus
+  capas a los objetos; al unir escenas, capas con efectos distintos no comparten fila. En la línea de tiempo, "fx" junto al nombre.
+  La Switch los conserva al guardar, sin dibujarlos. Prueba: paso `efectos`.
 - Grabar voz (`recordVoice`, botón 🎙 de los controles y ☰ › Grabar voz; en el extendido manda `moCmd rec`):
   siempre en el principal/solo, permiso RECORD_AUDIO (código 11). MediaRecorder AAC mono 44,1 kHz a un .m4a del
   caché, medidor de nivel con getMaxAmplitude. Empieza en el fotograma del cabezal; opción de reproducir la

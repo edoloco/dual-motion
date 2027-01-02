@@ -95,12 +95,13 @@ final class Join {
     }
 
     private static boolean same(MDoc.Layer a, MDoc.Layer b) {
-        return a.audio == b.audio && a.vis == b.vis && a.name.equals(b.name) && (!a.audio || a.vol == b.vol);
+        return a.audio == b.audio && a.vis == b.vis && a.name.equals(b.name) && a.fx.looksLike(b.fx) && (!a.audio || a.vol == b.vol);
     }
 
     private static MDoc.Layer blank(MDoc.Layer b) {
         MDoc.Layer L = new MDoc.Layer();
         L.name = b.name; L.vis = b.vis; L.lock = b.lock; L.out = b.out; L.color = b.color; L.audio = b.audio; L.vol = b.vol;
+        L.fx.copyFx(b.fx);
         L.keys.put(0, new MDoc.Key());
         return L;
     }

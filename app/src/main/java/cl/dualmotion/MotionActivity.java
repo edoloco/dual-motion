@@ -1410,8 +1410,12 @@ public final class MotionActivity extends Activity
     // ================================================================ efectos: resplandor exterior y sombra
     /** Efectos de lo elegido ({glow:{c,s,i}, shadow:{c,s,d,a}}), o null si no hay nada elegido. */
     private JSONObject selFx;
+    /** Efectos de la capa actual, igual que selFx (null si es de sonido). */
+    private JSONObject layFx;
+    /** Lo que cambia el panel: la capa entera (de fábrica) o solo lo elegido. */
+    private boolean fxOfSel;
     private LinearLayout fxBox;
-    private TextView fxHint, glowBtn, shadBtn, glowSw, shadSw;
+    private TextView fxHint, glowBtn, shadBtn, glowSw, shadSw, fxLayBtn, fxSelBtn;
     private final java.util.List<FxRow> fxRows = new java.util.ArrayList<>();
 
     private void buildFxBox(LinearLayout col) {
@@ -1419,7 +1423,18 @@ public final class MotionActivity extends Activity
         TextView t = Ui.label(this, "Efectos", 12, Ui.INK2);
         t.setPadding(0, 0, 0, dp(4));
         col.addView(t);
-        fxHint = Ui.label(this, "Elige algo con la flecha para ponerle resplandor o sombra", 11, Ui.INK3);
+        LinearLayout who = new LinearLayout(this);
+        fxLayBtn = Ui.sym(this, "Toda la capa", "El efecto es de la capa: lo lleva parejo todo lo que haya en ella", () -> fxScope(false));
+        fxSelBtn = Ui.sym(this, "Solo lo elegido", "El efecto es del objeto elegido y manda sobre el de la capa", () -> fxScope(true));
+        fxLayBtn.setTextSize(12);
+        fxSelBtn.setTextSize(12);
+        who.addView(fxLayBtn, new LinearLayout.LayoutParams(0, dp(36), 1));
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(0, dp(36), 1);
+        wlp.leftMargin = dp(4);
+        who.addView(fxSelBtn, wlp);
+        col.addView(who, lpMargins(-1, -2, 0, 0, 0, dp(6)));
+        fxHint = Ui.label(this, "", 11, Ui.INK3);
+        fxHint.setPadding(0, 0, 0, dp(6));
         col.addView(fxHint);
         fxBox = new LinearLayout(this);
         fxBox.setOrientation(LinearLayout.VERTICAL);
@@ -1431,8 +1446,8 @@ public final class MotionActivity extends Activity
         fxRows.add(new FxRow(h, false, "s", "Desenfoque ", "", 0, 80, 6, 1));
         fxRows.add(new FxRow(h, false, "d", "Distancia ", "", 0, 200, 8, 1));
         fxRows.add(new FxRow(h, false, "a", "Ángulo de la luz ", "°", 0, 359, 120, 1));
-        TextView tip = Ui.label(this, "El color también lleva la opacidad. Para un brillo parejo en un dibujo de varias "
-                + "partes, conviértelo en símbolo y ponle el efecto al símbolo. Se interpolan.", 11, Ui.INK3);
+        TextView tip = Ui.label(this, "El color también lleva la opacidad. El de la capa es parejo para todo el dibujo; "
+                + "el de un objeto se interpola.", 11, Ui.INK3);
         tip.setPadding(0, dp(6), 0, 0);
         fxBox.addView(tip);
         col.addView(fxBox);
@@ -1518,6 +1533,7 @@ public final class MotionActivity extends Activity
         @Override public void onStartTrackingTouch(SeekBar s) { moving = true; }
         @Override public void onStopTrackingTouch(SeekBar s) {
             moving = false;
+            if (!fxReady()) { refreshFx(); return; }
             JSONObject p = fxPart(glow);
             try {
                 p.put(key, s.getProgress() / scale);
@@ -1536,16 +1552,32 @@ public final class MotionActivity extends Activity
         return v;
     }
 
+    private void fxScope(boolean sel) { fxOfSel = sel; refreshFx(); }
+
+    /** Se puede cambiar lo que muestra el panel; si no, avisa por qué. */
+    private boolean fxReady() {
+        if (fxOfSel) {
+            if (selN == 0) { Ui.toast(this, "Elige algo con la flecha"); return false; }
+            return true;
+        }
+        MDoc.Layer L = lay(st.layer);
+        if (L == null || L.audio) { Ui.toast(this, "Elige una capa de dibujo"); return false; }
+        if (L.lock) { Ui.toast(this, "La capa está bloqueada"); return false; }
+        return true;
+    }
+
     private JSONObject fxPart(boolean glow) {
-        if (selFx == null) selFx = new JSONObject();
-        JSONObject p = selFx.optJSONObject(glow ? "glow" : "shadow");
-        if (p == null) { p = new JSONObject(); try { selFx.put(glow ? "glow" : "shadow", p); } catch (JSONException ignored) { } }
+        if (fxOfSel && selFx == null) selFx = new JSONObject();
+        if (!fxOfSel && layFx == null) layFx = new JSONObject();
+        JSONObject fx = fxOfSel ? selFx : layFx;
+        JSONObject p = fx.optJSONObject(glow ? "glow" : "shadow");
+        if (p == null) { p = new JSONObject(); try { fx.put(glow ? "glow" : "shadow", p); } catch (JSONException ignored) { } }
         return p;
     }
 
     /** Prender o apagar: al prender usa el último color y muestra sus controles. */
     private void toggleFx(boolean glow) {
-        if (selN == 0) { Ui.toast(this, "Elige algo con la flecha"); return; }
+        if (!fxReady()) return;
         JSONObject p = fxPart(glow);
         try {
             if (p.optInt("c") != 0) p.put("c", 0);
@@ -1555,7 +1587,7 @@ public final class MotionActivity extends Activity
     }
 
     private void fxColor(final boolean glow) {
-        if (selN == 0) { Ui.toast(this, "Elige algo con la flecha"); return; }
+        if (!fxReady()) return;
         int cur = fxPart(glow).optInt("c");
         if (cur == 0) cur = fxLast(glow);
         openMixer(cur, glow ? "Color del resplandor" : "Color de la sombra", c -> {
@@ -1568,7 +1600,8 @@ public final class MotionActivity extends Activity
 
     private void applyFx() {
         JSONObject fx;
-        try { fx = new JSONObject(selFx.toString()); } catch (Exception e) { return; }
+        try { fx = new JSONObject((fxOfSel ? selFx : layFx).toString()); } catch (Exception e) { return; }
+        if (!fxOfSel) { request(op("layer", "l", st.layer, "fx", fx)); return; }
         if (stage != null) stage.setFx(fx);
         else if (!connected) { Ui.toast(this, "Sin conexión con el extendido"); return; }
         else {
@@ -1583,9 +1616,17 @@ public final class MotionActivity extends Activity
 
     private void refreshFx() {
         if (fxBox == null) return;
-        boolean on = selN > 0;
+        MDoc.Layer L = lay(st.layer);
+        layFx = L == null || L.audio ? null : L.fx.fxJson();
+        fxLayBtn.setTextColor(fxOfSel ? Ui.INK : Ui.ORANGE);
+        fxSelBtn.setTextColor(fxOfSel ? Ui.ORANGE : Ui.INK);
+        boolean on = fxOfSel ? selN > 0 : layFx != null;
+        boolean own = selN > 0 && (fxPartOn(selFx, "glow") || fxPartOn(selFx, "shadow"));
         fxBox.setVisibility(on ? View.VISIBLE : View.GONE);
-        fxHint.setVisibility(on ? View.GONE : View.VISIBLE);
+        fxHint.setText(fxOfSel ? (on ? "Manda sobre el de la capa, solo en lo elegido" : "Elige algo con la flecha para ponerle su propio efecto")
+                : !on ? "Elige una capa de dibujo"
+                : own ? "Lo elegido tiene su propio efecto y ese es el que se ve: cámbialo en «Solo lo elegido»"
+                : "Para todo lo que hay en «" + L.name + "»");
         if (!on) return;
         JSONObject g = fxPart(true), h = fxPart(false);
         int gc = g.optInt("c"), hc = h.optInt("c");
@@ -1596,6 +1637,11 @@ public final class MotionActivity extends Activity
         paintSwatch(glowSw, gc != 0 ? gc : fxLast(true));
         paintSwatch(shadSw, hc != 0 ? hc : fxLast(false));
         for (FxRow x : fxRows) x.show(x.glow ? g : h);
+    }
+
+    private static boolean fxPartOn(JSONObject fx, String part) {
+        JSONObject p = fx == null ? null : fx.optJSONObject(part);
+        return p != null && p.optInt("c") != 0;
     }
 
     private void paintSwatch(TextView v, int c) {
@@ -1877,7 +1923,7 @@ public final class MotionActivity extends Activity
             try { m.put("t", "moReq"); m.put("op", o); } catch (JSONException ignored) { }
             sendRaw(m);
         } else {
-            if (stage != null) stage.clearSel();
+            if (stage != null && !o.has("fx")) stage.clearSel(); // los efectos de la capa no cambian lo elegido
             submit(o);
         }
     }

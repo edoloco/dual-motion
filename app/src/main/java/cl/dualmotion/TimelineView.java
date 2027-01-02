@@ -212,7 +212,16 @@ public final class TimelineView extends View {
         int ink = selected ? 0xFFFFFFFF : Ui.INK;
         tp.setColor(ink);
         tp.setFakeBoldText(selected);
-        float textMax = nameW - 3 * iconW - 14 * dp;
+        float textMax = nameW - 3 * iconW - 14 * dp, size = tp.getTextSize();
+        if (L.fx.hasFx()) { // la capa tiene resplandor o sombra
+            tp.setTextSize(size * 0.8f);
+            float w = tp.measureText("fx");
+            tp.setColor(selected ? 0xFFFFFFFF : Ui.ORANGE);
+            c.drawText("fx", nameW - 3 * iconW - w - 2 * dp, y + rowH / 2f + size * 0.35f, tp);
+            tp.setTextSize(size);
+            tp.setColor(ink);
+            textMax -= w + 4 * dp;
+        }
         String name = (L.audio ? "♪ " : "") + L.name;
         String full = name;
         while (name.length() > 1 && tp.measureText(name) > textMax) name = name.substring(0, name.length() - 1);

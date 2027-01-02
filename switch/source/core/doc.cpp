@@ -104,6 +104,8 @@ Json Layer::toJson() const {
     Json o = Json::object();
     o.put("name", name); o.putBool("vis", vis); o.putBool("lock", lock); o.putBool("out", out);
     o.put("color", (double)color); o.put("len", len);
+    if (gl.isArr()) o.put("gl", gl);
+    if (sh.isArr()) o.put("sh", sh);
     if (audio) {
         o.put("type", "audio");
         if (vol != 1) o.put("v", r2(vol));
@@ -132,6 +134,8 @@ Layer Layer::from(const Json& o) {
     L.audio = o.str("type") == "audio";
     L.vol = (float)std::max(0.0, std::min(2.0, o.num("v", 1)));
     if (const Json* cs = o.arr("clips")) L.clips = *cs;
+    if (const Json* g = o.arr("gl")) L.gl = *g;
+    if (const Json* h = o.arr("sh")) L.sh = *h;
     if (const Json* ks = o.arr("keys")) {
         for (auto& ko : ks->a) {
             if (!ko.isObj()) continue;

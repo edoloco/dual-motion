@@ -26,6 +26,9 @@ public final class Render {
         MDoc.Shape skip;
         /** Silueta (para sombra y resplandor): todo de este color opaco y desenfocado; 0 = dibujo normal. */
         int sil;
+        /** Silueta de la capa para su sombra (1) o su resplandor (2): sin los objetos que tienen el suyo; 0 = todos. */
+        int own;
+        final Paint cutP = new Paint();
         final Paint silF = new Paint(Paint.ANTI_ALIAS_FLAG), silS = new Paint(Paint.ANTI_ALIAS_FLAG),
                 silB = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         final RectF fxR = new RectF();
@@ -38,6 +41,7 @@ public final class Render {
             silS.setStyle(Paint.Style.STROKE);
             silS.setStrokeCap(Paint.Cap.ROUND);
             silS.setStrokeJoin(Paint.Join.ROUND);
+            cutP.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
         }
     }
     private static final ThreadLocal<Tools> TOOLS = new ThreadLocal<Tools>() {
@@ -149,6 +153,13 @@ public final class Render {
      */
     public static void shape(Canvas c, MDoc.Shape s, int tint, int outline, float hair) {
         Tools t = TOOLS.get();
+        if (t.own != 0) { // solo cuenta lo que está directo en la capa; adentro de un símbolo va todo
+            int own = t.own;
+            if ((own == 1 ? s.shadC : s.glowC) != 0) return;
+            t.own = 0;
+            try { shape(c, s, tint, outline, hair); } finally { t.own = own; }
+            return;
+        }
         if (s.hasFx() && tint == 0 && outline == 0 && t.sil == 0 && s != t.skip) effects(c, s, hair);
         if (s.m != null && s != t.skip) { // objeto girado o escalado por su cuenta
             int save = c.save();
@@ -232,6 +243,104 @@ public final class Render {
         try { shape(c, s, 0, 0, hair); } finally { t.sil = 0; }
     }
 
+    /** Lo que se dibuja en una capa, en las coordenadas de la escena (o del símbolo) donde está la capa. */
+    interface Art { void draw(Canvas c); }
+
+    /**
+     * Sombra y resplandor de una capa, debajo de todo lo que tiene. Se toma la silueta de la capa entera, se desenfoca
+     * de una vez y se pinta: donde las figuras se tocan o se enciman no se acumula, y el tamaño, la distancia y el
+     * ángulo de la luz son los mismos para todas aunque el clave esté girado o estirado. Un objeto con efecto propio
+     * usa el suyo. b = lo que ocupa el dibujo (null = no se sabe, vale todo lo que se ve).
+     */
+    static void under(Canvas c, MDoc.Fx fx, RectF b, Art art) {
+        Matrix m = canvasMatrix(c), inv = new Matrix();
+        if (!m.invert(inv)) return;
+        RectF view = new RectF(0, 0, c.getWidth(), c.getHeight());
+        inv.mapRect(view);
+        float[] v = new float[9];
+        m.getValues(v);
+        float k = (float) Math.sqrt(Math.abs(v[Matrix.MSCALE_X] * v[Matrix.MSCALE_Y] - v[Matrix.MSKEW_X] * v[Matrix.MSKEW_Y]));
+        if ((fx.shadC >>> 24) > 0) {
+            double a = Math.toRadians(fx.shadA);
+            float dx = (float) (-Math.cos(a) * fx.shadD), dy = (float) (Math.sin(a) * fx.shadD);
+            layerFx(c, fx.shadC, fx.shadS, dx, dy, 1, fx.shadC >>> 24, view, b, k, art);
+        }
+        if ((fx.glowC >>> 24) > 0) {
+            int passes = Math.max(1, (int) Math.ceil(fx.glowI)); // igual que en un objeto
+            int alpha = Math.round((fx.glowC >>> 24) * Math.min(1f, fx.glowI / passes * (passes > 1 ? 1.2f : 1f)));
+            layerFx(c, fx.glowC, fx.glowS, 0, 0, -passes, Math.min(255, alpha), view, b, k, art);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Matrix canvasMatrix(Canvas c) { return c.getMatrix(); }
+
+    /** Un efecto de la capa; passes < 0 = resplandor: esas pasadas y sin lo que queda debajo del dibujo. */
+    private static void layerFx(Canvas c, int color, float blur, float dx, float dy, int passes, int alpha, RectF view,
+                                RectF b, float k, Art art) {
+        boolean glow = passes < 0;
+        float pad = blur * 3 + 2;
+        RectF src = new RectF(view); // la parte del dibujo cuyo efecto alcanza a verse
+        src.offset(-dx, -dy);
+        src.inset(-pad, -pad);
+        if (b != null && !src.intersect(b.left - 1, b.top - 1, b.right + 1, b.bottom + 1)) return;
+        if (src.isEmpty()) return;
+        int solid = color | 0xFF000000, own = glow ? 2 : 1;
+        android.graphics.Bitmap soft = null;
+        RectF to = null;
+        if (blur > 0.3f) {
+            // mientras más difuso, menos píxeles hacen falta: se ve igual y cuesta mucho menos
+            float r = Math.min(k, 10 / blur);
+            r = Math.max(1e-4f, Math.min(r, 2000 / Math.max(src.width(), src.height())));
+            int w = Math.max(1, (int) Math.ceil(src.width() * r)), h = Math.max(1, (int) Math.ceil(src.height() * r));
+            android.graphics.Bitmap flat = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas q = new Canvas(flat);
+            q.scale(r, r);
+            q.translate(-src.left, -src.top);
+            flatten(q, solid, own, art);
+            Paint p = new Paint();
+            p.setMaskFilter(new android.graphics.BlurMaskFilter(blur * r, android.graphics.BlurMaskFilter.Blur.NORMAL));
+            int[] off = new int[2];
+            soft = flat.extractAlpha(p, off);
+            flat.recycle();
+            if (soft == null) return;
+            to = new RectF(off[0], off[1], off[0] + soft.getWidth(), off[1] + soft.getHeight());
+            to.set(src.left + to.left / r, src.top + to.top / r, src.left + to.right / r, src.top + to.bottom / r);
+        }
+        RectF area = new RectF(src);
+        area.inset(-pad, -pad);
+        area.offset(dx, dy);
+        if (!area.intersect(view)) return;
+        int save = c.saveLayerAlpha(area.left, area.top, area.right, area.bottom, alpha);
+        c.translate(dx, dy);
+        if (soft == null) flatten(c, solid, own, art);
+        else {
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            p.setColor(solid);
+            for (int i = Math.abs(passes); i > 0; i--) c.drawBitmap(soft, null, to, p);
+        }
+        if (glow) { // solo por fuera: a través de un color transparente no se ve el resplandor
+            int in = c.saveLayer(area.left, area.top, area.right, area.bottom, TOOLS.get().cutP);
+            flatten(c, solid, own, art);
+            c.restoreToCount(in);
+        }
+        c.restoreToCount(save);
+    }
+
+    /** El dibujo de la capa como silueta pareja de un color, sin desenfocar. */
+    private static void flatten(Canvas c, int color, int own, Art art) {
+        Tools t = TOOLS.get();
+        t.silF.setColor(color); t.silS.setColor(color); t.silB.setColor(color);
+        t.silF.setMaskFilter(null); t.silS.setMaskFilter(null); t.silB.setMaskFilter(null);
+        t.sil = color; t.own = own;
+        try { art.draw(c); } finally { t.sil = 0; t.own = 0; }
+    }
+
+    /** Hay que dibujar el resplandor o la sombra de la capa (no en contorno, papel cebolla ni dentro de otra silueta). */
+    static boolean layerFxOn(MDoc.Layer L, int tint, int outline) {
+        return L.fx.hasFx() && tint == 0 && outline == 0 && TOOLS.get().sil == 0;
+    }
+
     /** Solo la transparencia de una imagen (para su silueta), guardada por imagen. */
     private static final java.util.WeakHashMap<android.graphics.Bitmap, android.graphics.Bitmap> alphas = new java.util.WeakHashMap<>();
 
@@ -263,12 +372,38 @@ public final class Render {
     /** Dibuja la capa en el fotograma f con su transformación y alfa (interpolados si corresponde). */
     public static void layer(Canvas c, MDoc.Layer L, int f, int tint, int outline, float hair) {
         MDoc.Pose p = MDoc.pose(L, f);
-        if (p != null) pose(c, p, tint, outline, hair);
+        if (p != null) layer(c, L, p, tint, outline, hair);
     }
 
-    public static void pose(Canvas c, MDoc.Pose p, int tint, int outline, float hair) {
+    /** La capa con la pose p: primero su resplandor y su sombra, encima el dibujo; el alfa vale para el conjunto. */
+    public static void layer(Canvas c, MDoc.Layer L, final MDoc.Pose p, int tint, int outline, final float hair) {
+        if (!layerFxOn(L, tint, outline)) { pose(c, p, tint, outline, hair); return; }
         if (p.key.shapes.isEmpty() || p.alpha <= 0) return;
-        int save = p.alpha < 1 && outline == 0 ? c.saveLayerAlpha(null, Math.round(p.alpha * 255)) : c.save();
+        int save = p.alpha < 1 ? c.saveLayerAlpha(null, Math.round(p.alpha * 255)) : c.save();
+        Tools t = TOOLS.get();
+        int was = t.elapsed;
+        t.elapsed = p.frame - p.keyFrame;
+        RectF all = null, r = new RectF();
+        Matrix m = matrix(p, null);
+        for (MDoc.Shape s : p.key.shapes) {
+            r.set(bounds(s));
+            m.mapRect(r);
+            if (all == null) all = new RectF(r);
+            else { // a mano: union() se salta los rectángulos sin alto o sin ancho (una línea derecha)
+                all.set(Math.min(all.left, r.left), Math.min(all.top, r.top), Math.max(all.right, r.right), Math.max(all.bottom, r.bottom));
+            }
+        }
+        t.elapsed = was;
+        under(c, L.fx, all, q -> pose(q, p, 1, 0, 0, hair));
+        pose(c, p, 1, 0, 0, hair);
+        c.restoreToCount(save);
+    }
+
+    public static void pose(Canvas c, MDoc.Pose p, int tint, int outline, float hair) { pose(c, p, p.alpha, tint, outline, hair); }
+
+    private static void pose(Canvas c, MDoc.Pose p, float alpha, int tint, int outline, float hair) {
+        if (p.key.shapes.isEmpty() || alpha <= 0) return;
+        int save = alpha < 1 && outline == 0 ? c.saveLayerAlpha(null, Math.round(alpha * 255)) : c.save();
         c.concat(matrix(p, TOOLS.get().m));
         float sc = Math.max(0.01f, (Math.abs(p.sx) + Math.abs(p.sy)) / 2);
         Tools t = TOOLS.get();
