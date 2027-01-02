@@ -3686,6 +3686,8 @@ public final class MotionActivity extends Activity
     private AlertDialog quitDlg;
     /** Se eligió "Guardar" al cerrar: apenas quede guardado, se cierra. */
     private boolean quitAfterSave;
+    /** PC: se cierra para actualizar y hay que volver a abrir (Updater). Si se cancela el cierre, se olvida. */
+    boolean reopen;
 
     /** La X de la ventana del PC (la llama Activity en el escritorio): si falta guardar algo, pregunta. */
     protected void requestClose() {
@@ -3699,7 +3701,8 @@ public final class MotionActivity extends Activity
         String job = Notice.running(), name = prefs.getString("docUri", null) == null ? null : prefs.getString("docName", null);
         String warn = job == null ? "" : "Ojo: todavía está en curso «" + job + "» y se va a cortar.\n\n";
         AlertDialog.Builder b = new AlertDialog.Builder(this, Theme.dialog())
-                .setNegativeButton("Cancelar", null);
+                .setNegativeButton("Cancelar", (d, w) -> reopen = false)
+                .setOnCancelListener(d -> reopen = false);
         if (unsaved()) b.setTitle(name == null ? "¿Guardar tu trabajo antes de cerrar?" : "¿Guardar los cambios en «" + name + "»?")
                 .setMessage(warn + "Si no guardas, el archivo no cambia, pero la copia automática queda y vas a ver tu trabajo "
                         + "la próxima vez que abras DUAL Motion.")
@@ -3715,6 +3718,7 @@ public final class MotionActivity extends Activity
         boolean q = quitAfterSave;
         quitAfterSave = false;
         if (q && ok) quit(true);
+        else if (q) reopen = false;
     }
 
     private void askQuit() {

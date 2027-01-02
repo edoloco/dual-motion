@@ -77,16 +77,7 @@ jobs:
 
       - name: Empaquetar (Java incluido)
         shell: bash
-        run: |
-          jpackage --type app-image --name "DUAL Motion" --dest out \
-            --input desktop/build/jar --main-jar dualmotion.jar --main-class cl.dualmotion.DesktopMain \
-            --icon desktop/build/dm.ico --app-version 1.0.0 --vendor "DUAL Motion" \
-            --description "DUAL Motion: animación al estilo de Flash 8" \
-            --add-modules java.base,java.desktop,java.datatransfer,java.logging,java.prefs,java.xml,jdk.crypto.ec,jdk.charsets,jdk.unsupported,jdk.localedata \
-            --java-options "-Dsun.java2d.uiScale=1" --java-options "-Ddm.version=$VERSION_NAME" \
-            --java-options "-Dsun.java2d.d3d=false" --java-options "-Dsun.java2d.noddraw=true" \
-            --java-options "-XX:MaxRAMPercentage=60" --java-options "--enable-preview" \
-            --java-options "--enable-native-access=ALL-UNNAMED"
+        run: ./desktop/empaquetar.sh "$VERSION_NAME" out
 
       - name: Agregar ffmpeg (videos y sonidos)
         shell: bash

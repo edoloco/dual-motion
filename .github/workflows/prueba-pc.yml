@@ -26,3 +26,6 @@ jobs:
       - name: Que no se pierdan dibujos
         shell: bash
         run: ./desktop/test/run.sh
+      - name: Que se actualice solo
+        shell: bash
+        run: ./desktop/test/actualizar.sh

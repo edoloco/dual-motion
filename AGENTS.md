@@ -444,14 +444,14 @@ el código no usa `R`).
   clases de Android que usa la app (graphics, view, widget, app, content, os, media…) y `desktop/src/org/json` trae
   org.json. Lista de archivos compartidos en `desktop/build.sh` (`SHARED`); si un archivo nuevo de la app se usa en
   la pantalla, agrégalo ahí. Si usas una API de Android nueva, agrégala al shim (misma firma) o el job `windows` falla.
-- Propios del PC (misma API que los de Android): `LinkService`, `Updater` (busca el asset "windows" del release),
+- Propios del PC (misma API que los de Android): `LinkService`, `Updater` e `Installer` (se actualiza solo, ver abajo),
   `Export` (ffmpeg: frames BGRA por tubería → libx264 + AAC), `DesktopMain`, `Icon`.
 - `MotionActivity.desk = true` en el PC: papel SOLO, paneles más angostos, atajos de teclado (`shortcut()`:
   Ctrl+Z/Y/S/O/C/V, F5/F6/F7, Supr, letras de herramientas). Mouse: izquierdo = dedo, rueda = zoom,
   botón medio / Alt / arrastre derecho = mover con dos dedos, clic derecho = mantener presionado.
 - Audio con `ffmpeg.exe` (va dentro del zip): decodificar (MediaExtractor/MediaCodec), grabar voz (WAV → m4a) y MP4.
 - Datos en `%APPDATA%\DUAL Motion`; videos en Videos › DUAL Motion; PNG en Imágenes › DUAL Motion.
-- CI: job `windows` (windows-latest, JDK 21) → jpackage app-image + ffmpeg → `DualMotion-Windows.zip` en el mismo release.
+- CI: job `windows` (windows-latest, JDK 21) → `desktop/empaquetar.sh` (jpackage app-image) + ffmpeg → `DualMotion-Windows.zip` en el mismo release.
 - Prueba local en Linux: compilar como `desktop/build.sh` y correr `java -Ddm.scale=1.0 -cp … cl.dualmotion.DesktopMain` bajo Xvfb.
 
 ### Teléfono como mesa del PC (opcional)
@@ -609,3 +609,14 @@ el código no usa `R`).
 - Cuadros de selección (`StageView.drawSelection`): el punteado y el que se arrastra van en coordenadas de la escena
   (`toScene`, `Render.boundsIn`), no en las del clave: quedan derechos aunque el clave esté girado. Solo el cuadro de
   Transformación libre gira con la figura.
+
+## PC: se actualiza solo (ene. 2027)
+- `Updater.check` / `checkQuiet` (al abrir, cada 3 h): la versión más nueva que YA trae `DualMotion-Windows.zip`. Lo baja
+  con el programa en uso (avance en `Notice`), revisa tamaño, sha256 y versión, y lo deja en `.actualizacion/nueva`, dentro
+  de la carpeta del programa. "Reiniciar ahora" (`MotionActivity.reopen`) o, si no, al cerrar: `DesktopMain` llama
+  `Updater.onExit` con todo ya guardado.
+- `Installer`: lo corre la versión NUEVA (`nueva/DUAL Motion.exe --instalar carpeta pid reabrir`), porque Windows no deja
+  cambiar un programa abierto. Cambia las carpetas con renombres y lo deshace todo si algo falla. **Esos argumentos los
+  manda la versión anterior: no cambiarlos**, ni el nombre del .exe, ni la carpeta dentro del zip.
+- Solo toca lo que trae el zip; lo que la persona guardó en la carpeta queda. Sin permiso de escritura ofrece el zip a mano.
+- Prueba completa: `desktop/test/actualizar.sh` (solo Windows, en cada pull request). `-Ddm.updates=URL` cambia el servidor.
