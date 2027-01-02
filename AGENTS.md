@@ -52,9 +52,11 @@ vacío.
   herramientas de fotograma (● ○ ＋ − ↝ ✂).
 - `TimelineView` — línea de tiempo dibujada a mano (nombres con ojo/candado/contorno, grilla, cabezal rojo).
 - `State` — herramienta, colores, grosor, capa y fotograma actuales, papel cebolla (lo decide el principal).
-- `Net` — conexión TCP por WiFi (puerto 47830) con anuncio UDP (47831); una sola fila de envío; latido cada 3 s.
-  Con el PC en la zona WiFi del teléfono, el firewall de Windows bloquea lo que entra: ahí **llama el PC** (`Gateways` →
-  `Net.callTo`) al puerto 47834 del teléfono, que solo lo abre si busca a un PC (`Net.callable`: mesa y `PcSync`).
+- `Net` — conexión TCP por WiFi (puerto 47830) con anuncio UDP (47831), una sola fila de envío y latido cada 3 s, con
+  **vinculación**: ver "Vinculación". Es el mismo archivo en DUAL Draw (cambian las constantes de arriba y `compat`):
+  un arreglo aquí va también allá.
+- `Vincular` — la ventana Conexión (equipos a la vista, elegir, desconectar, olvidar; Más… = nombre de este equipo e IP a
+  mano) y la pregunta "«X» quiere conectarse".
 - `LinkService` — servicio en primer plano (tipo connectedDevice) dueño de `Net`, para que la conexión siga viva
   con la pantalla en segundo plano. Atiende él mismo `moShow` (extendido: trae la mesa al frente), `moUpdate`,
   `moSnd`/`moSndReq`; lo demás va a la pantalla abierta (`attach`). `startOrNotify`: abre una pantalla desde
@@ -79,6 +81,22 @@ vacío.
 - `Ui` — los colores de la interfaz (variables del tema), paneles, botones de símbolo (nombre al mantener), íconos de herramientas.
 - `Theme` — temas de la interfaz (☰ › Tema de la interfaz): **chronOS** (el original), **formal** (gris) y **oscuro pro**
   (gris oscuro con azul). Cada equipo recuerda el suyo (pref `tema`). Ver "Temas de la interfaz".
+
+## Vinculación (con quién se conecta)
+
+- **Nunca se conecta con un equipo que nadie eligió.** Uno elige al otro en la lista; al otro le sale la pregunta (o un aviso
+  si la pantalla no está a la vista). Aceptado, los dos guardan una clave común (prefs `peers`) y desde ahí se reconectan
+  solos con el último usado de ese papel (`last:PAPEL`). Así caben varias parejas en la misma red. Conectado = ocupado:
+  nadie le quita la conexión a nadie.
+- Cada equipo: `devId` al azar, nombre (`devName` o el del sistema) y un número de 3 cifras, porque hay muchos iguales.
+- Papeles que se conectan: `Net.compat`. "Enviar al PC" es el papel de paso `envio`, con una `Net` propia.
+- **Firewall de Windows**: en redes "públicas" (las nuevas y la zona WiFi de un teléfono) no entra nada al PC que no sea
+  respuesta. Por eso: al anuncio del PC se le contesta directo; un teléfono que elige un PC pone `want` en su anuncio y el PC
+  llama; y si no se ve a nadie con la lista abierta, `sweep` saluda a las 254 direcciones de la red. Ningún camino puede
+  depender de que el PC reciba una llamada ni de que el teléfono sea quien da internet (así fallaba hasta ene. 2027).
+- Lo que no se arregla desde aquí: redes que separan a los equipos entre sí (invitados, algunas zonas WiFi).
+- Versiones sin vinculación no se conectan: se les manda un `moMsg` que pide actualizar y salen en la lista como "anterior".
+- Prueba: `desktop/test/red.py` (Linux, root): cuatro equipos simulados, un celular que da la red y dos PC con firewall.
 
 ## Sincronía (igual que DUAL-Draw)
 

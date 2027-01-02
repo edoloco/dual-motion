@@ -99,7 +99,7 @@ final class PcSync {
             copy.setId(1); sync.setId(2);
             g.addView(copy); g.addView(sync);
             g.check(2);
-            col.addView(Ui.label(a, (viaLink ? "" : "Abre DUAL Motion en el PC (mismo WiFi). ") + "¿Cómo mandas «" + name + "»?", 14, Ui.INK));
+            col.addView(Ui.label(a, (viaLink ? "" : "Abre DUAL Motion en el PC (misma red). ") + "¿Cómo mandas «" + name + "»?", 14, Ui.INK));
             col.addView(g);
             final TextView nl = Ui.label(a, "\nNombre de la copia en el PC:", 13, Ui.INK2);
             final EditText ne = new EditText(a);
@@ -170,42 +170,34 @@ final class PcSync {
                 send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "dev", Notice.deviceName(a), "mesa", true));
                 return;
             }
-            setMsg("Buscando DUAL Motion en el PC…\n(en el mismo WiFi, o el PC en la zona WiFi del teléfono)");
+            setMsg("Buscando DUAL Motion en el PC…\n(en la misma red, o el PC en la zona WiFi del teléfono)");
             net = new Net(a, this);
-            net.callable = true;
-            net.startClient(a.prefs().getString("pcIp", null));
-            main.postDelayed(() -> { if (!busy && !done) askIp(); }, 12000);
+            net.eager = true; // al último PC usado se le manda sin preguntar
+            net.start(Net.SEND);
+            if (net.last() == null) choosePc();
+            else main.postDelayed(() -> { if (!busy && !done && net != null && net.choosing() == null) choosePc(); }, 8000);
         }
 
-        private void askIp() {
-            if (done || box == null) return;
-            final EditText ip = new EditText(a);
-            ip.setSingleLine(true);
-            ip.setHint("Ej: 192.168.1.20");
-            String old = a.prefs().getString("pcIp", null);
-            if (old != null) ip.setText(old);
-            LinearLayout col = new LinearLayout(a);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(a.dp(20), a.dp(8), a.dp(20), 0);
-            col.addView(Ui.label(a, "No encuentro el PC solo. Escribe la IP que muestra DUAL Motion en el PC (menú Teléfono › Conexión):", 13, Ui.INK));
-            col.addView(ip);
-            new AlertDialog.Builder(a, Theme.dialog())
-                    .setTitle("Conectar con el PC").setView(col)
-                    .setPositiveButton("Conectar", (d, w) -> {
-                        String s = ip.getText().toString().trim();
-                        if (s.isEmpty()) return;
-                        a.prefs().edit().putString("pcIp", s).apply();
-                        if (net != null) net.connectTo(s);
-                        main.postDelayed(() -> { if (!busy && !done) askIp(); }, 10000);
-                    })
-                    .setNegativeButton("Cancelar", (d, w) -> close(null)).show();
+        private Vincular list;
+        /** Qué PC: la misma lista de ☰ › Conexión. */
+        private void choosePc() { list = Vincular.open(a, () -> net, "¿A qué PC lo mandas?"); }
+
+        @Override public void onDevices() {
+            if (done || net == null) return;
+            if (list != null) list.refresh();
+            if (!busy && net.choosing() != null) setMsg(net.waiting() ? "Acepta la conexión en el PC…" : "Conectando con el PC…");
+        }
+        @Override public void onNote(String t) {
+            if (done || busy) return;
+            Ui.toast(a, t);
+            setMsg(t);
+            if (list == null || !list.showing()) choosePc();
         }
 
         @Override public void onState(boolean on, String info) {
             if (done) return;
             if (on) {
                 busy = true;
-                if (net.peer() != null) a.prefs().edit().putString("pcIp", net.peer()).apply();
                 setMsg("Conectado con el PC…");
                 send(msg("moPrjHi", "pid", pid, "name", name, "mode", mode, "changed", phoneChanged, "dev", Notice.deviceName(a)));
             } else if (busy) fail("Se cortó la conexión con el PC");
@@ -359,6 +351,7 @@ final class PcSync {
             if (done) return;
             done = true;
             if (box != null) try { box.dismiss(); } catch (Exception ignored) { }
+            if (list != null) list.close();
             final Net n = net;
             net = null;
             if (n != null) main.postDelayed(n::stop, 800); // que alcance a salir lo último

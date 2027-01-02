@@ -65,7 +65,8 @@ public final class LinkService extends Service implements Net.Listener {
 
     static String peer() { LinkService s = inst; return s != null && s.net != null ? s.net.peer() : null; }
 
-    static void connectTo(String ip) { LinkService s = inst; if (s != null && s.net != null) s.net.connectTo(ip); }
+    /** La conexión misma: equipos a la vista, elegir, contestar (Vincular). null si no está andando. */
+    static Net net() { LinkService s = inst; return s != null ? s.net : null; }
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -98,8 +99,7 @@ public final class LinkService extends Service implements Net.Listener {
             if (net != null) net.stop();
             role = r;
             net = new Net(this, this);
-            if (MotionActivity.EDIT.equals(r)) net.startHost();
-            else { net.callable = MotionActivity.MESA.equals(r); net.startClient(getSharedPreferences("dm", MODE_PRIVATE).getString("ip", null)); }
+            net.start(r);
         }
         return START_STICKY;
     }
@@ -119,6 +119,33 @@ public final class LinkService extends Service implements Net.Listener {
         Net.Listener l = client;
         if (l != null) l.onState(on, inf);
     }
+
+    @Override public void onNote(String t) { Net.Listener l = client; if (l != null) l.onNote(t); }
+
+    /** Cambió la lista o alguien pide conectarse: lo muestra la pantalla; si no está a la vista, un aviso para tocar. */
+    @Override public void onDevices() {
+        Net.Listener l = client;
+        if (l != null) l.onDevices();
+        Net.Dev d = net == null ? null : net.asking();
+        String id = d == null ? null : d.id;
+        if (java.util.Objects.equals(id, noticed) && !MotionActivity.visible) return;
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        if (d == null || MotionActivity.visible) { if (noticed != null) nm.cancel(22); noticed = null; return; }
+        noticed = id;
+        channels(this);
+        nm.notify(22, new Notification.Builder(this, CH_ALERT)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle("«" + d.label() + "» quiere conectarse")
+                .setContentText("Toca para aceptar o rechazar")
+                .setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(this, 22, new Intent(this, MotionActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                .build());
+    }
+    /** Solicitud que ya tiene su aviso puesto. */
+    private String noticed;
 
     @Override public void onMessage(JSONObject m) {
         String t = m.optString("t");
