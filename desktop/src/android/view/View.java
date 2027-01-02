@@ -303,6 +303,8 @@ public class View {
         });
     }
     boolean wantsTouch() { return visibility == VISIBLE && (touchL != null || clickable || longClickable || customTouch()); }
+    /** Botón derecho sin arrastrar (en Android existe desde la API 24). true si lo usó. */
+    public boolean performContextClick(float x, float y) { return false; }
     /** Rueda del mouse (dy en píxeles; shift = horizontal). true si la usó. */
     protected boolean onWheel(float x, float y, float dy, boolean shift) { return false; }
 
@@ -405,6 +407,7 @@ public class View {
         private View tgt;
         private int mode; // 1 un dedo, 2 desplazar (dos dedos), 3 "mantener presionado"
         private boolean longSent;
+        private float[] right; // dónde se apretó el botón derecho, mientras no se arrastre
 
         private float[] at(MouseEvent e, View v) {
             meta = e.isShiftDown() ? KeyEvent.META_SHIFT_ON : 0;
@@ -424,6 +427,7 @@ public class View {
             } else if (SwingUtilities.isMiddleMouseButton(e) || (SwingUtilities.isRightMouseButton(e) && t.rightPans)
                     || (SwingUtilities.isLeftMouseButton(e) && e.isAltDown())) {
                 mode = 2;
+                right = SwingUtilities.isRightMouseButton(e) ? p : null;
                 t.touch(MotionEvent.ACTION_POINTER_DOWN, p[0] - 200, p[1], p[0] + 200, p[1]);
             } else if (SwingUtilities.isRightMouseButton(e)) {
                 if (t.longL != null && t.touchL == null) { t.performLongClick(); tgt = null; return; }
@@ -442,6 +446,10 @@ public class View {
         @Override public void mouseDragged(MouseEvent e) {
             if (tgt == null) return;
             float[] p = at(e, tgt);
+            if (right != null) { // un temblor de la mano no es arrastrar
+                if (Math.hypot(p[0] - right[0], p[1] - right[1]) < 5) return;
+                right = null;
+            }
             if (mode == 1) tgt.touch(MotionEvent.ACTION_MOVE, p[0], p[1]);
             else if (mode == 2) tgt.touch(MotionEvent.ACTION_MOVE, p[0] - 200, p[1], p[0] + 200, p[1]);
         }
@@ -449,9 +457,13 @@ public class View {
             if (tgt == null) return;
             float[] p = at(e, tgt);
             if ((mode == 1 && SwingUtilities.isLeftMouseButton(e)) || mode == 2) {
-                tgt.touch(MotionEvent.ACTION_UP, p[0], p[1]);
+                View t = tgt;
+                float[] menu = right;
+                right = null;
+                t.touch(MotionEvent.ACTION_UP, p[0], p[1]);
                 mode = 0;
                 tgt = null;
+                if (menu != null) t.performContextClick(menu[0], menu[1]);
             }
         }
         @Override public void mouseWheelMoved(MouseWheelEvent e) {

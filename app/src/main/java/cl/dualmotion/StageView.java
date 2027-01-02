@@ -45,6 +45,12 @@ public final class StageView extends View {
         boolean playing();
         String status();
         void menu();
+        /** Se copiaron formas (ver copySelection): quedan en el portapapeles de la app. */
+        void copied(JSONObject shapes, boolean cut);
+        /** Copiar o cortar con el fotograma entero elegido (su punto en la línea de tiempo), o copiar sin nada elegido. */
+        void copyFrame(boolean cut);
+        /** Botón derecho en la mesa (x, y en la mesa); any = hay algo elegido. */
+        void contextMenu(float x, float y, boolean any);
     }
 
     private final Host host;
@@ -90,7 +96,7 @@ public final class StageView extends View {
     /** Al cambiar de tema se arma otra mesa: sigue con la misma vista, lo elegido y el trazo de la pluma a medias. */
     void takeFrom(StageView o) {
         s = o.s; tx = o.tx; ty = o.ty; fitted = o.fitted && o.getWidth() > 0;
-        sel.addAll(o.sel); selL = o.selL; selK = o.selK;
+        sel.addAll(o.sel); selL = o.selL; selK = o.selK; selF = o.selF; selN = o.selN; selFrame = o.selFrame;
         pen = o.pen; o.pen = null;
     }
 
@@ -100,8 +106,12 @@ public final class StageView extends View {
     // ---------------------------------------------------------------- selección
     private final ArrayList<Integer> sel = new ArrayList<>();
     private int selL = -1, selK = -1;
+    private int selF = -1, selN;  // fotograma y cantidad de formas del clave la última vez que la selección valía
+    private boolean selFrame;     // se eligió el fotograma entero, tocando su punto en la línea de tiempo
+    private float[] selPv;        // punto de giro elegido para lo seleccionado (coordenadas del clave); null = su centro
 
     public void clearSel() {
+        selFrame = false; selPv = null;
         if (!sel.isEmpty()) { sel.clear(); notifySel(); }
         subIdx = -1; subCopy = null;
         invalidate();
@@ -135,9 +145,15 @@ public final class StageView extends View {
     private void validateSel() {
         MDoc.Layer L = curLayer();
         int k = L == null ? -1 : MDoc.keyIndex(L, host.st().frame);
-        if (host.st().layer != selL || k != selK) { sel.clear(); selL = host.st().layer; selK = k; notifySel(); }
         MDoc.Key key = curKey();
-        int n = key == null ? 0 : key.shapes.size();
+        int n = key == null ? 0 : key.shapes.size(), f = host.st().frame;
+        // al editar en medio de una interpolación se crea ahí un clave con las mismas formas: la selección sigue
+        if (host.st().layer == selL && k != selK && k == f && f == selF && n == selN) selK = k;
+        if (host.st().layer != selL || k != selK) {
+            sel.clear(); selL = host.st().layer; selK = k; selFrame = false; selPv = null;
+            notifySel();
+        }
+        selF = f; selN = n;
         for (int i = sel.size() - 1; i >= 0; i--) if (sel.get(i) >= n) sel.remove(i);
     }
 
@@ -149,6 +165,9 @@ public final class StageView extends View {
         selL = host.st().layer;
         MDoc.Layer L = curLayer();
         selK = L == null ? -1 : MDoc.keyIndex(L, host.st().frame);
+        MDoc.Key key = curKey();
+        selF = host.st().frame; selN = key == null ? 0 : key.shapes.size();
+        selFrame = false; selPv = null;
         notifySel();
     }
 
@@ -217,12 +236,111 @@ public final class StageView extends View {
         ArrayList<Integer> all = new ArrayList<>();
         for (int i = 0; i < k.shapes.size(); i++) all.add(i);
         setSel(all);
+        selFrame = true;
         invalidate();
+    }
+
+    // ---------------------------------------------------------------- copiar, cortar y pegar
+    /**
+     * Copia o corta lo elegido. Las formas se guardan en coordenadas de la escena ({shapes:[…]}): al pegarlas en otro
+     * fotograma, capa o símbolo quedan en el mismo lugar aunque allá el clave tenga otra pose.
+     */
+    public void copySelection(boolean cut) {
+        if (host.playing()) return;
+        validateSel();
+        if (sel.isEmpty() && cut) { Ui.toast(getContext(), "Primero elige lo que quieres cortar"); return; }
+        if (cut) { blocked = false; if (!editable()) return; }
+        if (sel.isEmpty() || selFrame) host.copyFrame(cut);
+        else {
+            MDoc.Key k = curKey();
+            Matrix m = toScene(curPose(), new Matrix());
+            ArrayList<Integer> is = new ArrayList<>(sel);
+            java.util.Collections.sort(is); // en el orden en que están, de atrás hacia adelante
+            JSONObject c = new JSONObject();
+            try {
+                JSONArray ss = new JSONArray();
+                for (int i : is) {
+                    MDoc.Shape sh = k.shapes.get(i).copy();
+                    sh.transform(m);
+                    ss.put(sh.toJson());
+                }
+                c.put("shapes", ss);
+            } catch (JSONException e) { return; }
+            host.copied(c, cut);
+        }
+        if (cut) deleteSelection();
+    }
+
+    /** Pega formas copiadas y las deja elegidas: en su mismo lugar o, con at (punto de la mesa), centradas ahí. */
+    public void pasteShapes(List<MDoc.Shape> shapes, float[] at) {
+        if (host.playing() || shapes.isEmpty()) return;
+        validateSel();
+        blocked = false;
+        if (!editable()) return;
+        prepareLocal();
+        Matrix m = new Matrix(inv); // escena → clave de destino
+        if (at != null) {
+            RectF all = null;
+            for (MDoc.Shape sh : shapes) {
+                RectF b = new RectF(Render.bounds(sh));
+                if (all == null) all = b; else all.union(b);
+            }
+            m.preTranslate(dx(at[0]) - all.centerX(), dy(at[1]) - all.centerY());
+        }
+        MDoc.Key k = curKey();
+        ArrayList<MDoc.Shape> put = new ArrayList<>();
+        for (int n = 0; n < 50; n++) { // si ahí mismo ya hay una igual, se corre un poco para que se note
+            put.clear();
+            for (MDoc.Shape sh : shapes) { MDoc.Shape c = sh.copy(); c.transform(m); put.add(c); }
+            if (at != null || !covered(k, put.get(0))) break;
+            m.preTranslate(20, 20);
+        }
+        JSONObject o = op("addAll");
+        try {
+            JSONArray ss = new JSONArray();
+            for (MDoc.Shape sh : put) ss.put(sh.toJson());
+            o.put("ss", ss);
+        } catch (JSONException e) { return; }
+        int had = k == null ? 0 : k.shapes.size();
+        host.submit(o);
+        k = curKey();
+        int now = k == null ? 0 : k.shapes.size();
+        ArrayList<Integer> l = new ArrayList<>();
+        // en la mesa del PC la orden vuelve después: ahí todavía no hay qué elegir
+        if (now > had && now >= put.size()) for (int i = now - put.size(); i < now; i++) l.add(i);
+        setSel(l);
+        invalidate();
+    }
+
+    /** ¿Hay en el clave una forma igual y en el mismo lugar? */
+    private static boolean covered(MDoc.Key k, MDoc.Shape s) {
+        if (k != null) for (MDoc.Shape o : k.shapes) {
+            if (o.n.length != s.n.length || o.fill != s.fill || o.stroke != s.stroke || !java.util.Objects.equals(o.sym, s.sym)
+                    || !java.util.Objects.equals(o.img, s.img) || !java.util.Objects.equals(o.txt, s.txt)) continue;
+            boolean same = true;
+            for (int i = 0; i < s.n.length && same; i++) same = Math.abs(o.n[i] - s.n[i]) < 0.1f;
+            if (same) return true;
+        }
+        return false;
+    }
+
+    /** Botón derecho: elige lo que está bajo el mouse (si no estaba elegido) y abre el menú ahí mismo. */
+    @Override public boolean performContextClick(float x, float y) {
+        if (host.playing() || pen != null) return true;
+        validateSel();
+        prepareLocal();
+        float[] q = local(dx(x), dy(y));
+        int i = Render.hitKey(curKey(), q[0], q[1], tol(), Render.HIT_FILL | Render.HIT_STROKE);
+        if (i >= 0 && !sel.contains(i)) { ArrayList<Integer> l = new ArrayList<>(); l.add(i); setSel(l); }
+        invalidate();
+        host.contextMenu(x, y, !sel.isEmpty());
+        return true;
     }
 
     /** Mueve lo seleccionado (flechas del teclado). */
     public void nudge(float dx, float dy) {
-        if (host.st().tool == State.FREE) { // transformación libre: se corre el dibujo entero del clave (su pose)
+        validateSel();
+        if (host.st().tool == State.FREE && whole()) { // transformación libre con todo elegido: se corre el dibujo entero del clave (su pose)
             MDoc.Pose p = curPose();
             if (p == null || !editable()) return;
             JSONObject o = op("xf");
@@ -234,10 +352,10 @@ public final class StageView extends View {
             invalidate();
             return;
         }
-        validateSel();
         if (sel.isEmpty() || !editable()) return;
         MDoc.Key k = curKey();
         if (k == null) return;
+        if (selPv != null) { selPv[0] += dx; selPv[1] += dy; }
         ArrayList<MDoc.Shape> ss = new ArrayList<>();
         ArrayList<Integer> idx = new ArrayList<>();
         for (int i : sel) {
@@ -252,16 +370,7 @@ public final class StageView extends View {
 
     public void deleteSelection() {
         validateSel();
-        if (host.st().tool == State.FREE) { // transformación libre: lo elegido es todo lo que está dentro del cuadro
-            cancelGesture();
-            MDoc.Key k = curKey();
-            sel.clear();
-            if (k != null && !k.shapes.isEmpty()) {
-                blocked = false;
-                if (!editable()) return;
-                for (int i = 0; i < k.shapes.size(); i++) sel.add(i);
-            }
-        }
+        if (host.st().tool == State.FREE) cancelGesture(); // por si se estaba transformando
         if (sel.isEmpty()) { Ui.toast(getContext(), "No hay nada seleccionado"); return; }
         JSONObject o = op("del");
         try { o.put("is", new JSONArray(sel)); } catch (JSONException ignored) { }
@@ -387,6 +496,12 @@ public final class StageView extends View {
     public void toolChanged() {
         if (pen != null) finishPen(false);
         subIdx = -1; subCopy = null;
+        if (host.st().tool == State.FREE && !host.playing()) {
+            validateSel();
+            MDoc.Key k = curKey();
+            if (sel.isEmpty() && k != null && !k.shapes.isEmpty())
+                Ui.toast(getContext(), "Toca lo que quieres transformar. Para todo el fotograma, toca su punto en la línea de tiempo");
+        }
         invalidate();
     }
 
@@ -497,9 +612,11 @@ public final class StageView extends View {
         c.concat(Render.matrix(ps, mtx));
         Render.at(ps.frame - ps.keyFrame);
         float lh = 1.5f * hair / poseScale(ps);
+        Matrix xf = xfPose != null && xfSel && xfMode != 4 ? selDelta() : null; // solo se transforma lo elegido
         for (int j = 0; j < k.shapes.size(); j++) {
             MDoc.Shape sh = k.shapes.get(j);
             if (j == subIdx && subCopy != null) sh = subCopy;
+            if (xf != null && sel.contains(j)) { sh = sh.copy(); sh.transform(xf); }
             boolean mv = moving && sel.contains(j);
             if (erasing.contains(j)) { c.saveLayerAlpha(null, 0x40); Render.shape(c, sh, 0, outline, lh); c.restore(); continue; }
             if (mv) { c.save(); c.translate(mdx, mdy); }
@@ -632,6 +749,7 @@ public final class StageView extends View {
             if (inst == null) { out.reset(); return out; }
             MDoc.Pose pp = MDoc.pose(d.timeline(v.psym).get(v.pl), v.pf);
             Render.matrix(pp, m);
+            m.preConcat(Render.objMatrix(inst));
             m.preTranslate(inst.n[0], inst.n[1]);
             out.preConcat(m);
         }
@@ -665,7 +783,7 @@ public final class StageView extends View {
 
     /** Pose de la capa actual en el fotograma que se ve (o la que se está transformando). */
     private MDoc.Pose curPose() {
-        if (xfPose != null) return xfPose;
+        if (xfPose != null && !xfSel) return xfPose;
         MDoc.Layer L = curLayer();
         return L == null ? null : MDoc.pose(L, host.shownFrame());
     }
@@ -1073,6 +1191,20 @@ public final class StageView extends View {
     /** Píxeles de pantalla por unidad de la capa (para la resolución del pincel y el borrador). */
     private float pxPerUnit() { return s * poseScale(curPose()); }
 
+    /** Al soltar el cuadro que se arrastra: elige todo lo que toca. */
+    private void marqueeUp() {
+        marquee = false;
+        ArrayList<Integer> l = new ArrayList<>();
+        MDoc.Key k = curKey();
+        if (dragged && k != null) {
+            RectF r = marqueeRect();
+            Matrix m = toScene(curPose(), new Matrix());
+            for (int i = 0; i < k.shapes.size(); i++)
+                if (RectF.intersects(r, Render.boundsIn(k.shapes.get(i), m))) l.add(i);
+        }
+        setSel(l);
+    }
+
     private void up(float x, float y) {
         State st = host.st();
         cx = x; cy = y;
@@ -1109,16 +1241,7 @@ public final class StageView extends View {
                     }
                     mdx = mdy = 0;
                 } else if (marquee) {
-                    marquee = false;
-                    ArrayList<Integer> l = new ArrayList<>();
-                    MDoc.Key k = curKey();
-                    if (dragged && k != null) {
-                        RectF r = marqueeRect();
-                        Matrix m = toScene(curPose(), new Matrix());
-                        for (int i = 0; i < k.shapes.size(); i++)
-                            if (RectF.intersects(r, Render.boundsIn(k.shapes.get(i), m))) l.add(i);
-                    }
-                    setSel(l);
+                    marqueeUp();
                 }
                 return;
             }
@@ -1610,11 +1733,15 @@ public final class StageView extends View {
         subCopy = null; subNode = -1;
     }
 
-    // ---------------------------------------------------------------- transformación libre (todo el clave)
+    // ---------------------------------------------------------------- transformación libre (lo elegido)
+    // Con una parte del clave elegida se transforman esas formas (orden "set"). Con todo elegido (el punto del
+    // fotograma en la línea de tiempo) se transforma el clave entero (orden "xf"), que es lo que se interpola.
+    // Tocar otra forma la elige; arrastrar desde un lugar vacío elige con el cuadro.
     // Dentro del cuadro = mover; manillas de las esquinas = escalar; de los lados = escalar en un sentido;
     // la manija redonda de arriba (⟳) o un poco por fuera de las esquinas = girar (se pega cada 15° al pasar
     // cerca). Escala y giro son alrededor del centro.
     private MDoc.Pose xfPose, xf0;
+    private boolean xfSel;  // el cuadro es de una parte del clave, no del clave entero
     private int xfMode; // 1 mover, 2 girar, 3 escalar, 4 mover el punto de giro (la bolita)
     private final float[] pvW = new float[2]; // dónde va la bolita mientras se arrastra (coordenadas de la capa)
     private long pvTap; // último toque en la bolita (doble toque = al centro)
@@ -1649,6 +1776,81 @@ public final class StageView extends View {
         return any;
     }
 
+    /** ¿Está elegido todo lo del fotograma? */
+    private boolean whole() {
+        MDoc.Key k = curKey();
+        return k != null && !sel.isEmpty() && sel.size() >= k.shapes.size();
+    }
+
+    /**
+     * El cuadro de Transformación libre: su rectángulo queda en lb y se devuelve la pose que lo lleva a la escena (o al
+     * símbolo que se edita). null si no hay nada elegido. Durante un gesto, la pose que se está arrastrando.
+     */
+    private MDoc.Pose freeBox() {
+        if (xfPose != null) return xfPose;
+        MDoc.Layer L = curLayer();
+        MDoc.Pose kp = L == null || sel.isEmpty() ? null : MDoc.pose(L, host.shownFrame());
+        if (kp == null) return null;
+        Render.at(kp.frame - kp.keyFrame);
+        xfSel = !whole();
+        if (!xfSel) return localBounds(kp.key, lb) ? kp : null;
+        Matrix K = Render.matrix(kp, new Matrix()), B = K;
+        MDoc.Shape one = sel.size() == 1 && sel.get(0) < kp.key.shapes.size() ? kp.key.shapes.get(sel.get(0)) : null;
+        boolean own = false;
+        if (one != null && one.m != null) { // un objeto ya girado: el cuadro gira con él, así al escalarlo no se inclina
+            B = new Matrix(K);
+            B.preConcat(Render.objMatrix(one));
+            own = poseOf(B, 0, 0) != null;
+            if (own) lb.set(Render.rawBounds(one)); else B = K;
+        }
+        if (!own) {
+            boolean any = false;
+            for (int i : sel) {
+                if (i >= kp.key.shapes.size()) continue;
+                RectF b = Render.bounds(kp.key.shapes.get(i));
+                if (!any) { lb.set(b); any = true; } else lb.union(b);
+            }
+            if (!any) return null;
+        }
+        float[] pv = {lb.centerX(), lb.centerY()};
+        if (selPv != null) {
+            Matrix i = new Matrix();
+            if (B.invert(i)) { pv[0] = selPv[0]; pv[1] = selPv[1]; K.mapPoints(pv); i.mapPoints(pv); }
+        }
+        MDoc.Pose p = poseOf(B, pv[0], pv[1]);
+        if (p != null) { p.key = kp.key; p.keyFrame = kp.keyFrame; p.frame = kp.frame; p.tweening = kp.tweening; }
+        return p;
+    }
+
+    /** La pose (escala, giro y traslado alrededor de px, py) que hace lo mismo que m, o null si m inclina. */
+    private static MDoc.Pose poseOf(Matrix m, float px, float py) {
+        float[] v = new float[9];
+        m.getValues(v);
+        float a = v[Matrix.MSCALE_X], b = v[Matrix.MSKEW_Y], c = v[Matrix.MSKEW_X], d = v[Matrix.MSCALE_Y];
+        float sx = (float) Math.hypot(a, b), h = (float) Math.hypot(c, d);
+        if (sx < 1e-5f || h < 1e-5f || Math.abs(a * c + b * d) > 2e-3f * sx * h) return null;
+        MDoc.Pose p = new MDoc.Pose();
+        p.sx = sx;
+        p.sy = (a * d - b * c) / sx;
+        p.rot = (float) Math.toDegrees(Math.atan2(b, a));
+        float[] q = {px, py};
+        m.mapPoints(q);
+        p.px = px; p.py = py;
+        p.tx = q[0] - px; p.ty = q[1] - py;
+        return p;
+    }
+
+    /** Lo que el gesto les hace a las formas elegidas, en coordenadas del clave. */
+    private Matrix selDelta() {
+        Matrix K = Render.matrix(MDoc.pose(curLayer(), host.shownFrame()), new Matrix()), i = new Matrix(), t = new Matrix(K);
+        Render.matrix(xf0, new Matrix()).invert(i);
+        t.postConcat(i);
+        t.postConcat(Render.matrix(xfPose, new Matrix()));
+        K.invert(i);
+        t.postConcat(i);
+        return t;
+    }
+
     private float[] corners(MDoc.Pose p, RectF b) {
         float[] q = {b.left, b.top, b.centerX(), b.top, b.right, b.top, b.right, b.centerY(),
                 b.right, b.bottom, b.centerX(), b.bottom, b.left, b.bottom, b.left, b.centerY()};
@@ -1660,27 +1862,60 @@ public final class StageView extends View {
 
     private static MDoc.Pose copyPose(MDoc.Pose a) {
         MDoc.Pose p = new MDoc.Pose();
-        p.key = a.key; p.keyFrame = a.keyFrame; p.tweening = a.tweening;
+        p.key = a.key; p.keyFrame = a.keyFrame; p.frame = a.frame; p.tweening = a.tweening;
         p.tx = a.tx; p.ty = a.ty; p.sx = a.sx; p.sy = a.sy; p.rot = a.rot; p.alpha = a.alpha; p.px = a.px; p.py = a.py;
         return p;
     }
 
     private void freeDown(float x, float y) {
-        sx = x; sy = y; dragged = false; xfMode = 0;
-        MDoc.Layer L = curLayer();
-        MDoc.Pose p = L == null ? null : MDoc.pose(L, host.st().frame);
-        if (p == null || !localBounds(p.key, lb)) { Ui.toast(getContext(), "No hay nada que transformar en este fotograma"); return; }
+        sx = x; sy = y; dragged = false; xfMode = 0; xfPivoted = false;
+        MDoc.Key k = curKey();
+        if (k == null || k.shapes.isEmpty()) { Ui.toast(getContext(), "No hay nada que transformar en este fotograma"); return; }
         if (!editable()) return;
+        validateSel();
+        float[] lp = {x, y}; // el toque en coordenadas del clave
+        Matrix i0 = new Matrix();
+        if (Render.matrix(MDoc.pose(curLayer(), host.st().frame), new Matrix()).invert(i0)) i0.mapPoints(lp);
+        int hit = Render.hitKey(k, lp[0], lp[1], tol(), Render.HIT_FILL | Render.HIT_STROKE);
+        MDoc.Pose p = freeBox();
+        if (p != null) grab(p, x, y, hit);
+        if (xfMode != 0 || xfPivoted) return;
+        // no se tomó el cuadro: se elige lo que se tocó (y ya se puede arrastrar) o se empieza un cuadro de selección
+        if (hit < 0) { marquee = true; return; }
+        ArrayList<Integer> l = new ArrayList<>();
+        l.add(hit);
+        setSel(l);
+        p = freeBox();
+        if (p == null) return;
+        xf0 = copyPose(p);
+        float[] pv = pivotOf(xf0);
+        xf0.px = pv[0]; xf0.py = pv[1];
+        xfMode = 1;
+        xfPose = copyPose(xf0);
+    }
+
+    private boolean xfPivoted; // el toque fue el doble toque que devuelve la bolita al centro
+
+    /** Toma el cuadro por donde se tocó (bolita, manija, esquina o adentro); deja xfMode en 0 si fue afuera. */
+    private void grab(MDoc.Pose p, float x, float y, int hit) {
         xf0 = copyPose(p);
         // sin punto de giro elegido: el centro del dibujo (sin giro ni escala, cambiarlo no mueve nada)
         float[] pv0 = pivotOf(xf0);
         xf0.px = pv0[0]; xf0.py = pv0[1];
         float[] q = corners(xf0, lb);
         float t = tol();
+        // en una figura chica la bolita se toma solo de cerca: si no, al querer moverla desde el medio se corría la bolita
+        float side = (float) Math.min(Math.hypot(q[4] - q[0], q[5] - q[1]), Math.hypot(q[12] - q[0], q[13] - q[1]));
+        float ball = Math.min(t * 1.2f, Math.max(5 * dp / s, side * 0.12f));
+        float grip = Math.min(t, Math.max(6 * dp / s, side * 0.2f)); // lo mismo con las manijas: que quede por dónde moverla
         // la bolita (punto de giro) primero: está dentro del cuadro y si no, no se podría tomar
-        if (Math.hypot(x - (xf0.px + xf0.tx), y - (xf0.py + xf0.ty)) < t * 1.2f) {
+        if (Math.hypot(x - (xf0.px + xf0.tx), y - (xf0.py + xf0.ty)) < ball) {
             long now = System.currentTimeMillis();
-            if (now - pvTap < 350) { pvTap = 0; submitPivot(lb.centerX(), lb.centerY()); return; } // doble toque: al centro
+            if (now - pvTap < 350) {
+                pvTap = 0; xfPivoted = true;
+                if (xfSel) selPv = null; else submitPivot(lb.centerX(), lb.centerY());
+                return;
+            }
             pvTap = now;
             xfMode = 4;
             pvW[0] = xf0.px + xf0.tx; pvW[1] = xf0.py + xf0.ty;
@@ -1690,12 +1925,13 @@ public final class StageView extends View {
         float[] rh = rotHandle(q, 1f / s);
         if (Math.hypot(x - rh[0], y - rh[1]) < t * 1.6f) xfMode = 2; // la manija de giro
         else for (int i = 0; i < 8; i++) {
-            if (Math.hypot(x - q[i * 2], y - q[i * 2 + 1]) < t) { xfMode = 3; xfHx = HANDLE[i][0]; xfHy = HANDLE[i][1]; break; }
+            if (Math.hypot(x - q[i * 2], y - q[i * 2 + 1]) < grip) { xfMode = 3; xfHx = HANDLE[i][0]; xfHy = HANDLE[i][1]; break; }
         }
         Render.matrix(xf0, mtx).invert(inv);
         float[] lp = local(x, y);
-        boolean inside = lb.contains(lp[0], lp[1]);
-        if (xfMode == 0 && !inside) {
+        boolean other = hit >= 0 && !sel.contains(hit); // encima hay otra forma: se elige esa
+        boolean inside = lb.contains(lp[0], lp[1]) && !other;
+        if (xfMode == 0 && !inside && !other) {
             for (int i = 0; i < 8; i += 2)
                 if (Math.hypot(x - q[i * 2], y - q[i * 2 + 1]) < t * 3.5f) { xfMode = 2; break; }
         }
@@ -1715,9 +1951,10 @@ public final class StageView extends View {
     }
 
     private void freeMove(float x, float y) {
-        if (xfPose == null) return;
+        if (xfPose == null && !marquee) return;
         xfX = x; xfY = y;
         if (Math.hypot((x - sx) * s, (y - sy) * s) > 4 * dp) dragged = true;
+        if (marquee) return;
         float cx0 = xf0.px + xf0.tx, cy0 = xf0.py + xf0.ty;
         if (xfMode == 4) { // la bolita: se pega a las manijas y al centro del cuadro al pasar cerca
             float[] q = corners(xf0, lb);
@@ -1767,13 +2004,34 @@ public final class StageView extends View {
         xfPose = null;
         int mode = xfMode;
         xfMode = 0;
+        if (marquee) { marqueeUp(); invalidate(); return; }
         if (p == null || mode == 0 || !dragged) { invalidate(); return; }
         if (mode == 4) { // de la capa a coordenadas propias del dibujo
             Render.matrix(xf0, mtx).invert(inv);
             float[] lp = {pvW[0], pvW[1]};
             inv.mapPoints(lp);
             pvTap = 0;
+            if (xfSel) { keepPivot(Render.matrix(xf0, new Matrix()), lp); invalidate(); return; }
             submitPivot(lp[0], lp[1]);
+            return;
+        }
+        if (xfSel) { // solo lo elegido: las formas cambian, el clave y las demás quedan como están
+            MDoc.Key k = curKey();
+            if (k == null) return;
+            xfPose = p;
+            Matrix t = selDelta();
+            xfPose = null;
+            if (selPv != null) keepPivot(Render.matrix(p, new Matrix()), new float[]{p.px, p.py});
+            ArrayList<Integer> idx = new ArrayList<>();
+            ArrayList<MDoc.Shape> ss = new ArrayList<>();
+            for (int i : sel) {
+                if (i >= k.shapes.size()) continue;
+                MDoc.Shape sh = k.shapes.get(i).copy();
+                sh.transform(t);
+                idx.add(i); ss.add(sh);
+            }
+            submitSet(idx, ss);
+            invalidate();
             return;
         }
         JSONObject o = op("xf");
@@ -1782,6 +2040,16 @@ public final class StageView extends View {
             o.put("r", (double) p.rot); o.put("px", (double) p.px); o.put("py", (double) p.py);
         } catch (JSONException ignored) { }
         host.submit(o);
+    }
+
+    /** Recuerda el punto de giro de lo elegido: q, en coordenadas del cuadro cuya matriz es box. */
+    private void keepPivot(Matrix box, float[] q) {
+        float[] v = {q[0], q[1]};
+        box.mapPoints(v);
+        Matrix i = new Matrix();
+        if (!Render.matrix(MDoc.pose(curLayer(), host.st().frame), new Matrix()).invert(i)) return;
+        i.mapPoints(v);
+        selPv = v;
     }
 
     /** Nuevo punto de giro (coordenadas propias) para el clave y los unidos a él por interpolación. */
@@ -1796,8 +2064,8 @@ public final class StageView extends View {
     }
 
     private void drawFreeBox(Canvas c, float hair) {
-        MDoc.Pose p = curPose();
-        if (p == null || !localBounds(p.key, lb)) return;
+        MDoc.Pose p = freeBox();
+        if (p == null) return;
         float[] q = corners(p, lb);
         p(Paint.Style.STROKE, Ui.BLUE, 1.5f * hair);
         android.graphics.Path box = new android.graphics.Path();

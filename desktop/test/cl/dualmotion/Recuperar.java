@@ -117,6 +117,66 @@ public final class Recuperar {
         ui(() -> { });
         return r[0];
     }
+    // ---- ayudas de "edicion"
+    static void zoom(float s, float tx, float ty) throws Exception {
+        float[] v = {s, tx, ty};
+        String[] n = {"s", "tx", "ty"};
+        for (int i = 0; i < 3; i++) { Field f = StageView.class.getDeclaredField(n[i]); f.setAccessible(true); f.setFloat(field("stage"), v[i]); }
+    }
+    /** Cuadrado relleno de 100 x 100 con la esquina en (x, 100). */
+    static MDoc.Shape box(float x) {
+        MDoc.Shape r = new MDoc.Shape();
+        float[][] c = {{x, 100}, {x + 100, 100}, {x + 100, 200}, {x, 200}};
+        r.n = new float[24];
+        for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++) { r.n[i * 6 + j * 2] = c[i][0]; r.n[i * 6 + j * 2 + 1] = c[i][1]; }
+        r.closed = true; r.fill = 0xFFF57C1F; r.stroke = 0; r.width = 0;
+        return r;
+    }
+    static MDoc.Key k0() { Render.use(a.doc()); return a.doc().layers.get(0).keys.get(0); }
+    static String sel() throws Exception { return stageField("sel").toString(); }
+    static String where(int i) { return "" + Render.bounds(k0().shapes.get(i)); }
+    static boolean close(android.graphics.RectF b, float l, float t, float r, float d) {
+        return Math.abs(b.left - l) < 2 && Math.abs(b.top - t) < 2 && Math.abs(b.right - r) < 2 && Math.abs(b.bottom - d) < 2;
+    }
+    static boolean at(int i, float l, float t, float r, float d) { return close(Render.bounds(k0().shapes.get(i)), l, t, r, d); }
+    static void click(float x, float y) throws Exception { touch(MotionEvent.ACTION_DOWN, x, y); touch(MotionEvent.ACTION_UP, x, y); Thread.sleep(500); }
+    static void drag(float x, float y, float x2, float y2) throws Exception {
+        touch(MotionEvent.ACTION_DOWN, x, y);
+        touch(MotionEvent.ACTION_MOVE, (x + x2) / 2, (y + y2) / 2);
+        touch(MotionEvent.ACTION_MOVE, x2, y2);
+        touch(MotionEvent.ACTION_UP, x2, y2);
+    }
+    static void ctrl(int code) throws Exception { ui(() -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code, 0, true, false, false, '\0'))); }
+    /** Botón derecho de verdad, apretado en un punto y soltado en otro. */
+    static void right(float x, float y, float x2, float y2) throws Exception {
+        float s = (Float) stageField("s"), tx = (Float) stageField("tx"), ty = (Float) stageField("ty");
+        ui(() -> {
+            java.awt.Component c = ((StageView) field("stage")).component();
+            int[] ids = {java.awt.event.MouseEvent.MOUSE_PRESSED, java.awt.event.MouseEvent.MOUSE_DRAGGED, java.awt.event.MouseEvent.MOUSE_RELEASED};
+            for (int id : ids) c.dispatchEvent(new java.awt.event.MouseEvent(c, id, System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON3_DOWN_MASK,
+                    Math.round(tx + (id == ids[0] ? x : x2) * s), Math.round(ty + (id == ids[0] ? y : y2) * s), 1, false, 3));
+        });
+        Thread.sleep(300);
+    }
+    static javax.swing.JPopupMenu popup() {
+        for (javax.swing.MenuElement e : javax.swing.MenuSelectionManager.defaultManager().getSelectedPath())
+            if (e instanceof javax.swing.JPopupMenu) return (javax.swing.JPopupMenu) e;
+        return null;
+    }
+    static String menu() {
+        java.util.ArrayList<String> l = new java.util.ArrayList<>();
+        if (popup() != null) for (java.awt.Component c : popup().getComponents()) l.add(((javax.swing.JMenuItem) c).getText());
+        return l.toString();
+    }
+    static void pick(int i) throws Exception {
+        ui(() -> ((javax.swing.JMenuItem) popup().getComponent(i)).doClick());
+        ui(() -> javax.swing.MenuSelectionManager.defaultManager().clearSelectedPath());
+    }
+    /** La pantalla entera, con los menús. */
+    static void screen(String name) throws Exception {
+        java.awt.Rectangle r = new java.awt.Rectangle(java.awt.Toolkit.getDefaultToolkit().getScreenSize());
+        javax.imageio.ImageIO.write(new java.awt.Robot().createScreenCapture(r), "png", new File("desktop/build/test", name));
+    }
     static void halt() { System.out.flush(); Runtime.getRuntime().halt(0); }
 
     public static void main(String[] args) throws Exception {
@@ -160,6 +220,9 @@ public final class Recuperar {
                 break;
             case "suprimir":
                 ui(() -> call("setTool", State.FREE));
+                key(KeyEvent.KEYCODE_FORWARD_DEL);
+                check(shapes() == 4, "Suprimir con transformación libre y nada elegido no borra");
+                ui(() -> a.keyTapped(0, 0)); // el punto del fotograma elige todo
                 key(KeyEvent.KEYCODE_FORWARD_DEL);
                 check(shapes() == 0, "Suprimir con transformación libre borra");
                 ui(() -> call("request", new JSONObject().put("op", "undo")));
@@ -235,6 +298,7 @@ public final class Recuperar {
                     r.closed = true; r.fill = 0xFFFFD2AD; r.stroke = 0; r.width = 0;
                     a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", r.toJson()));
                     call("setTool", State.FREE);
+                    a.keyTapped(0, 0);
                 });
                 int down = java.awt.event.MouseEvent.MOUSE_PRESSED, drag = java.awt.event.MouseEvent.MOUSE_DRAGGED, up = java.awt.event.MouseEvent.MOUSE_RELEASED;
                 mouse(down, 400, 300, false);
@@ -297,6 +361,11 @@ public final class Recuperar {
                 ui(() -> javax.swing.MenuSelectionManager.defaultManager().clearSelectedPath());
                 menu(true, "Edición", "Seleccionar todo");
                 check(a.hasSel(), "Edición › Seleccionar todo");
+                menu(true, "Edición", "Cortar");
+                check(shapes() == n, "Edición › Cortar");
+                menu(true, "Edición", "Pegar");
+                check(shapes() == n + 1, "Edición › Pegar");
+                menu(true, "Edición", "Seleccionar todo");
 
                 java.util.List<?> rows = (java.util.List<?>) field("fxRows");
                 android.view.View body = (android.view.View) field("glowBody"), sign = (android.view.View) field("glowSign");
@@ -313,8 +382,8 @@ public final class Recuperar {
                     bar.touch(MotionEvent.ACTION_MOVE, w * 0.5f, h);
                     bar.touch(MotionEvent.ACTION_UP, w * 0.5f, h);
                 });
-                MDoc.Shape g = a.doc().layers.get(0).keys.get(0).shapes.get(0);
-                check(g.glowC != 0 && Math.abs(g.glowS - 40) < 2, "el deslizador prende el resplandor y cambia su tamaño (" + g.glowS + ")");
+                MDoc.Shape lit = a.doc().layers.get(0).keys.get(0).shapes.get(0);
+                check(lit.glowC != 0 && Math.abs(lit.glowS - 40) < 2, "el deslizador prende el resplandor y cambia su tamaño (" + lit.glowS + ")");
                 ui(() -> {
                     android.view.View v = sign;
                     while (!(v instanceof android.widget.ScrollView)) v = v.getParentGroup();
@@ -413,6 +482,131 @@ public final class Recuperar {
                     w.getContentPane().paint(im.createGraphics());
                     javax.imageio.ImageIO.write(im, "png", new File("desktop/build/test/ventana.png"));
                 });
+                halt();
+                break;
+            case "edicion": // cortar, copiar, pegar, botón derecho y transformar solo lo elegido
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "new"));
+                    zoom(0.5f, 0, 50); // el mismo zoom en cualquier pantalla: las manijas se toman a tantos píxeles
+                    for (int i = 0; i < 3; i++) a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", box(100 + i * 150).toJson()));
+                    call("setTool", State.FREE);
+                });
+                click(150, 150);
+                check(sel().equals("[0]"), "transformación libre: un toque elige solo esa figura (" + sel() + ")");
+                photo("edicion-una.png");
+                drag(200, 200, 250, 250); // su esquina de abajo a la derecha: del centro (150,150), al doble
+                check(at(0, 50, 50, 250, 250), "y escala solo esa " + where(0));
+                check(at(1, 250, 100, 350, 200) && at(2, 400, 100, 500, 200) && k0().identity(), "las demás y el fotograma quedan igual");
+                ctrl(KeyEvent.KEYCODE_Z);
+                check(at(0, 100, 100, 200, 200), "un solo Ctrl+Z lo deshace");
+                drag(380, 80, 520, 220); // cuadro desde un lugar vacío
+                check(sel().equals("[2]"), "arrastrar desde un lugar vacío elige con el cuadro (" + sel() + ")");
+                drag(470, 150, 480, 170);
+                check(at(2, 410, 120, 510, 220) && at(1, 250, 100, 350, 200), "adentro del cuadro se mueve solo lo elegido");
+                ctrl(KeyEvent.KEYCODE_Z);
+                ui(() -> a.keyTapped(0, 0));
+                check(sel().equals("[0, 1, 2]"), "el punto del fotograma elige todo");
+                photo("edicion-todo.png");
+                drag(500, 200, 700, 250);
+                check(near(k0().sx, 2) && near(k0().sy, 2), "y ahí se transforma el fotograma entero");
+                ctrl(KeyEvent.KEYCODE_Z);
+
+                click(300, 150);
+                ctrl(KeyEvent.KEYCODE_X);
+                check(k0().shapes.size() == 2 && at(1, 400, 100, 500, 200), "Ctrl+X corta lo elegido");
+                ctrl(KeyEvent.KEYCODE_V);
+                check(k0().shapes.size() == 3 && at(2, 250, 100, 350, 200) && sel().equals("[2]"), "Ctrl+V lo pega en su lugar y queda elegido");
+                ctrl(KeyEvent.KEYCODE_C); ctrl(KeyEvent.KEYCODE_V);
+                check(k0().shapes.size() == 4 && at(3, 270, 120, 370, 220), "copiado encima de sí mismo se corre un poco " + where(3));
+                ctrl(KeyEvent.KEYCODE_Z); ctrl(KeyEvent.KEYCODE_Z);
+                check(k0().shapes.size() == 2, "cada pegado se deshace de una vez");
+                ui(() -> a.submit(new JSONObject().put("op", "xf").put("l", 0).put("f", 0).put("x", 40).put("r", 90).put("px", 300).put("py", 150)));
+                ctrl(KeyEvent.KEYCODE_V);
+                android.graphics.Matrix km = Render.matrix(MDoc.pose(a.doc().layers.get(0), 0), null);
+                check(close(Render.boundsIn(k0().shapes.get(2), km), 250, 100, 350, 200), "en un fotograma girado también cae en su lugar");
+                ctrl(KeyEvent.KEYCODE_Z); ctrl(KeyEvent.KEYCODE_Z);
+
+                ui(() -> a.keyTapped(0, 0));
+                ctrl(KeyEvent.KEYCODE_X);
+                check(k0().shapes.isEmpty(), "con el fotograma elegido, Ctrl+X corta su contenido");
+                ctrl(KeyEvent.KEYCODE_V);
+                check(k0().shapes.size() == 2, "y Ctrl+V pega el fotograma, como antes");
+
+                ui(() -> call("setTool", State.PENCIL));
+                right(450, 150, 450, 150);
+                check(a.st().tool == State.SEL && sel().equals("[1]"), "el botón derecho elige lo que está bajo el mouse");
+                check(menu().equals("[Cortar, Copiar, Pegar]"), "y abre el menú " + menu());
+                screen("edicion-menu.png");
+                pick(1);
+                right(600, 300, 600, 300);
+                pick(2);
+                check(k0().shapes.size() == 3 && at(2, 550, 250, 650, 350), "Pegar desde el menú lo deja donde está el mouse " + where(2));
+                float was = (Float) stageField("tx");
+                right(600, 300, 660, 300);
+                check(menu().equals("[]") && Math.abs((Float) stageField("tx") - was) > 10, "arrastrar con el botón derecho sigue moviendo la mesa");
+
+                // un objeto (texto) girado: se guarda, se toca y su cuadro gira con él
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "new"));
+                    MDoc.Shape x = new MDoc.Shape();
+                    x.txt = "Hola"; x.tsize = 60; x.fill = 0xFF1565C0; x.stroke = 0; x.n = new float[]{300, 300, 300, 300, 300, 300};
+                    a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", x.toJson()));
+                    a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", box(100).toJson()));
+                    call("setTool", State.FREE);
+                });
+                android.graphics.RectF tb = Render.bounds(k0().shapes.get(0));
+                click(tb.centerX(), tb.centerY());
+                float hs = (Float) stageField("s"), hd = a.getResources().getDisplayMetrics().density, hy = tb.top - 30 * hd / hs;
+                drag(tb.centerX(), hy, tb.centerX() + tb.centerY() - hy, tb.centerY()); // la manija de giro, un cuarto de vuelta
+                MDoc.Shape tx = k0().shapes.get(0);
+                check(tx.m != null && near(tx.m[1], 1) && near(tx.m[2], -1), "un texto gira solo, sin el resto");
+                android.graphics.RectF tr = Render.bounds(tx);
+                check(Math.abs(tr.width() - tb.height()) < 1 && Math.abs(tr.centerX() - tb.centerX()) < 1, "alrededor de su centro");
+                check(Render.hit(tx, tr.centerX(), tr.top + 5, 0, Render.HIT_FILL) && !Render.hit(tx, tb.left + 3, tb.centerY(), 0, Render.HIT_FILL), "se toca donde se ve");
+                MDoc.Shape again = MDoc.Shape.from(new JSONObject(tx.toJson().toString()));
+                check(java.util.Arrays.equals(again.m, tx.m), "y el giro queda en el archivo");
+                photo("edicion-texto.png");
+
+                // un símbolo girado y estirado por su cuenta: se edita y se separa donde se ve, y no se pega dentro de sí mismo
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "new"));
+                    for (int i = 0; i < 2; i++) a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", box(200 + i * 300).toJson()));
+                    a.submit(new JSONObject().put("op", "toSym").put("l", 0).put("f", 0).put("is", new JSONArray().put(0)).put("id", "yprueba"));
+                    MDoc.Shape in = k0().shapes.get(0).copy();
+                    android.graphics.Matrix g = new android.graphics.Matrix();
+                    g.setScale(2, 1, 250, 150); g.postRotate(90, 250, 150);
+                    in.transform(g);
+                    a.submit(new JSONObject().put("op", "set").put("l", 0).put("f", 0).put("is", new JSONArray().put(0)).put("ss", new JSONArray().put(in.toJson())));
+                    call("setTool", State.SEL);
+                });
+                check(at(0, 200, 50, 300, 250), "un símbolo girado y estirado " + where(0));
+                click(250, 70);
+                ctrl(KeyEvent.KEYCODE_C);
+                touch(MotionEvent.ACTION_DOWN, 250, 70); touch(MotionEvent.ACTION_UP, 250, 70);
+                touch(MotionEvent.ACTION_DOWN, 250, 70); touch(MotionEvent.ACTION_UP, 250, 70);
+                check(a.st().inSymbol(), "doble toque entra a editarlo");
+                click(250, 70);
+                check(sel().equals("[0]"), "y por dentro se toca donde se ve");
+                photo("edicion-simbolo.png");
+                ctrl(KeyEvent.KEYCODE_V);
+                check(a.doc().symbol("yprueba").layers.get(0).keys.get(0).shapes.size() == 1, "no se puede pegar dentro de sí mismo");
+                ui(() -> { a.exitSymbol(); a.submit(new JSONObject().put("op", "breakApart").put("l", 0).put("f", 0).put("is", new JSONArray().put(0))); });
+                check(!k0().shapes.get(0).isInst() && at(0, 200, 50, 300, 250), "separado queda igual " + where(0));
+
+                // en medio de una interpolación: se crea el clave y lo elegido sigue elegido
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "new"));
+                    for (int i = 0; i < 2; i++) a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", box(100 + i * 200).toJson()));
+                    a.submit(new JSONObject().put("op", "key").put("l", 0).put("f", 10));
+                    a.submit(new JSONObject().put("op", "xf").put("l", 0).put("f", 10).put("x", 100));
+                    a.submit(new JSONObject().put("op", "tween").put("l", 0).put("f", 0).put("on", true));
+                    a.select(0, 5);
+                });
+                click(200, 150);
+                drag(170, 130, 170, 180);
+                MDoc.Key mid = a.doc().layers.get(0).keys.get(5);
+                check(mid != null && sel().equals("[0]") && close(Render.bounds(mid.shapes.get(0)), 100, 150, 200, 250)
+                        && close(Render.bounds(mid.shapes.get(1)), 300, 100, 400, 200), "en una interpolación crea ahí el clave y sigue elegido");
                 halt();
                 break;
         }

@@ -363,7 +363,7 @@ public final class MotionActivity extends Activity
 
     /**
      * Atajos de teclado como en Flash (con teclado: en el PC o un teléfono/tablet con teclado): Ctrl+Z / Ctrl+Y
-     * deshacer y rehacer, Ctrl+S guardar, Ctrl+O abrir, F5 / Mayús+F5 fotograma, F6 clave, F7 clave vacío,
+     * deshacer y rehacer, Ctrl+S guardar, Ctrl+O abrir, Ctrl+X / C / V cortar, copiar y pegar, F5 / Mayús+F5 fotograma, F6 clave, F7 clave vacío,
      * Supr borrar lo elegido, Enter probar y las letras de las herramientas (V, A, Q, P, T, N, R, O, Y, B, K, S, I,
      * E, H).
      */
@@ -378,8 +378,9 @@ public final class MotionActivity extends Activity
                 case android.view.KeyEvent.KEYCODE_Y: request(op("redo")); return true;
                 case android.view.KeyEvent.KEYCODE_S: Files.save(this, e.isShiftPressed()); return true;
                 case android.view.KeyEvent.KEYCODE_O: Files.open(this); return true;
-                case android.view.KeyEvent.KEYCODE_C: copyFrames(st.layer, st.frame, 1); return true;
-                case android.view.KeyEvent.KEYCODE_V: pasteFrames(st.layer, st.frame); return true;
+                case android.view.KeyEvent.KEYCODE_X: editCut(); return true;
+                case android.view.KeyEvent.KEYCODE_C: editCopy(); return true;
+                case android.view.KeyEvent.KEYCODE_V: editPaste(); return true;
             }
             return false;
         }
@@ -529,11 +530,11 @@ public final class MotionActivity extends Activity
         String[][] items = {
                 {"↶", "Deshacer"}, {"↷", "Rehacer"},
                 {"⏯", "Probar aquí: reproduce en la mesa con sonido; toca otra vez para parar"},
-                {"⧉", "Copiar el fotograma elegido (para varios: mantén presionado un fotograma en la línea de tiempo)"},
-                {"📋", "Pegar fotogramas en el fotograma elegido"}};
+                {"⧉", "Copiar lo seleccionado o, si no hay nada, el fotograma (para varios: mantén presionado un fotograma en la línea de tiempo)"},
+                {"📋", "Pegar lo copiado en el fotograma elegido"}};
         Runnable[] acts = {
                 () -> request(op("undo")), () -> request(op("redo")), this::playHere,
-                () -> copyFrames(st.layer, st.frame, 1), () -> pasteFrames(st.layer, st.frame)};
+                this::editCopy, this::editPaste};
         LinearLayout col = stageColumn(items, acts, s);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
         clp.leftMargin = dp(4);
@@ -1969,6 +1970,9 @@ public final class MotionActivity extends Activity
         }
         if (stage != null) {
             switch (c) {
+                case "cutSel": stage.copySelection(true); break;
+                case "copySel": stage.copySelection(false); break;
+                case "pasteSel": pasteShapes(null); break;
                 case "delSel": stage.deleteSelection(); break;
                 case "front": stage.orderSelection(true); break;
                 case "back": stage.orderSelection(false); break;
@@ -3471,7 +3475,7 @@ public final class MotionActivity extends Activity
                 "Quitar fotograma", "Quitar fotograma clave",
                 tw ? "Quitar interpolación de movimiento" : "Crear interpolación de movimiento",
                 "Copiar fotograma", "Copiar varios fotogramas desde aquí…",
-                clip == null ? "Pegar fotogramas (no hay nada copiado)" : "Pegar " + clipName(),
+                clip == null ? "Pegar (no hay nada copiado)" : "Pegar " + clipName(),
                 "Exportar como imagen (PNG)…"};
         new AlertDialog.Builder(this, Theme.dialog())
                 .setTitle("Fotograma " + (frame + 1))
@@ -3488,7 +3492,7 @@ public final class MotionActivity extends Activity
                             break;
                         case 6: copyFrames(layer, frame, 1); break;
                         case 7: copyManyDialog(layer, frame); break;
-                        case 8: pasteFrames(layer, frame); break;
+                        case 8: select(layer, frame); editPaste(); break;
                         // dentro de un símbolo se exporta la escena en el fotograma donde está la instancia
                         case 9: exportPngDialog(st.inSymbol() ? st.rootFrame() : frame); break;
                     }
@@ -3496,10 +3500,91 @@ public final class MotionActivity extends Activity
     }
 
     // ================================================================ copiar y pegar fotogramas (como en Flash)
-    /** Portapapeles de fotogramas: {n, keys:[{o, k}]}; vale entre capas y dentro de símbolos. */
+    /** Portapapeles: fotogramas {n, keys:[{o, k}]} o formas sueltas {shapes:[…]}; vale entre capas, escenas y símbolos. */
     private JSONObject clip;
 
+    // Cortar, copiar y pegar: lo mismo para el teclado, el botón derecho y los menús
+    /** Corta lo elegido (o el contenido del fotograma, si se eligió tocando su punto). */
+    void editCut() { cmd("cutSel"); }
+    /** Copia lo elegido; sin nada elegido, o con el fotograma elegido por su punto, copia el fotograma. */
+    void editCopy() { cmd("copySel"); }
+    /** Pega lo último que se copió, formas o fotogramas, en la capa y el fotograma actuales. */
+    void editPaste() {
+        if (clip == null) { Ui.toast(this, "No hay nada copiado"); return; }
+        if (clip.has("shapes")) { toArrow(); cmd("pasteSel"); } else pasteFrames(st.layer, st.frame);
+    }
+
+    /** Lo elegido solo se ve con una herramienta de selección: si no hay una, pasa a la flecha. */
+    private void toArrow() {
+        if (!isEdit() && !isMesa() && st.tool != State.SEL && st.tool != State.SUB && st.tool != State.FREE) setTool(State.SEL);
+    }
+
+    @Override public void copied(JSONObject c, boolean cut) {
+        clip = c;
+        if (!isSolo()) send("moClip", "c", c);
+        Ui.toast(this, (cut ? "Cortado: " : "Copiado: ") + clipName());
+        refreshProps();
+    }
+
+    @Override public void copyFrame(boolean cut) {
+        copyFrames(st.layer, st.frame, 1);
+        if (cut && clip != null) Ui.toast(this, "Cortado: " + clipName());
+    }
+
+    /** Pega las formas copiadas; at = punto de la mesa, o null para dejarlas en su mismo lugar. */
+    private void pasteShapes(float[] at) {
+        org.json.JSONArray ss = clip == null ? null : clip.optJSONArray("shapes");
+        if (ss == null || stage == null) return;
+        ArrayList<MDoc.Shape> l = new ArrayList<>();
+        boolean self = false;
+        for (int i = 0; i < ss.length(); i++) {
+            MDoc.Shape s = MDoc.Shape.from(ss.optJSONObject(i));
+            if (s.isImg() && doc.image(s.img) == null) continue; // copiado en otro proyecto: aquí no está
+            if (s.isInst()) {
+                MDoc.Symbol Y = doc.symbol(s.sym);
+                if (Y == null) continue;
+                boolean in = false; // un símbolo no puede quedar dentro de sí mismo
+                if (st.inSymbol()) for (State.Level v : st.chain())
+                    in |= Y.id.equals(v.sym) || symContains(Y, v.sym, new java.util.HashSet<>());
+                if (in) { self = true; continue; }
+            }
+            l.add(s);
+        }
+        if (l.size() < ss.length()) Ui.toast(this, self ? "Un símbolo no se puede pegar dentro de sí mismo"
+                : "Lo que viene de la biblioteca de otro proyecto no se puede pegar aquí");
+        stage.pasteShapes(l, at);
+    }
+
+    private View menuAnchor; // un punto invisible donde se tocó: de ahí cuelga el menú
+
+    @Override public void contextMenu(float x, float y, boolean any) {
+        if (any) toArrow();
+        android.view.ViewGroup box = (android.view.ViewGroup) stage.getParent();
+        if (menuAnchor == null || menuAnchor.getParent() != box) {
+            menuAnchor = new View(this);
+            box.addView(menuAnchor, new FrameLayout.LayoutParams(1, 1));
+        }
+        menuAnchor.setTranslationX(x);
+        menuAnchor.setTranslationY(y);
+        android.widget.PopupMenu pm = new android.widget.PopupMenu(this, menuAnchor);
+        pm.getMenu().add(0, 0, 0, "Cortar\tCtrl+X").setEnabled(any);
+        pm.getMenu().add(0, 1, 1, "Copiar\tCtrl+C").setEnabled(any);
+        pm.getMenu().add(0, 2, 2, "Pegar\tCtrl+V").setEnabled(clip != null);
+        pm.setOnMenuItemClickListener(it -> {
+            if (it.getItemId() == 0) editCut();
+            else if (it.getItemId() == 1) editCopy();
+            else if (clip != null && clip.has("shapes")) { toArrow(); pasteShapes(new float[]{x, y}); } // donde está el mouse
+            else editPaste();
+            return true;
+        });
+        pm.show();
+    }
+
     private String clipName() {
+        if (clip != null && clip.has("shapes")) {
+            int c = clip.optJSONArray("shapes").length();
+            return c == 1 ? "1 objeto" : c + " objetos";
+        }
         int n = clip == null ? 0 : clip.optInt("n", 1);
         return n == 1 ? "1 fotograma" : n + " fotogramas";
     }

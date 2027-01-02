@@ -86,11 +86,12 @@ final class Menus extends View {
         item(m, "Deshacer", "Ctrl+Z", () -> a.request(a.op("undo")));
         item(m, "Rehacer", "Ctrl+Y", () -> a.request(a.op("redo")));
         line(m);
-        item(m, "Copiar fotograma", "Ctrl+C", () -> a.copyFrames(a.st().layer, a.st().frame, 1));
-        item(m, "Pegar fotogramas", "Ctrl+V", () -> a.pasteFrames(a.st().layer, a.st().frame));
+        item(m, "Cortar", "Ctrl+X", a::editCut); // formas o, si se eligió por su punto, el fotograma
+        item(m, "Copiar", "Ctrl+C", a::editCopy);
+        item(m, "Pegar", "Ctrl+V", a::editPaste);
         line(m);
         item(m, "Seleccionar todo", "", () -> a.keyTapped(a.st().layer, a.st().frame));
-        item(m, "Borrar lo seleccionado", "Supr", () -> a.cmd("delSel")).setEnabled(a.hasSel() || a.st().tool == State.FREE);
+        item(m, "Borrar lo seleccionado", "Supr", () -> a.cmd("delSel")).setEnabled(a.hasSel());
         JMenu o = sub(m, "Ordenar lo seleccionado");
         o.setEnabled(a.hasSel());
         item(o, "Traer al frente", "", () -> a.cmd("front"));
