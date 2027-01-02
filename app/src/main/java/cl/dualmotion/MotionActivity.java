@@ -1996,6 +1996,7 @@ public final class MotionActivity extends Activity
             try { stage.nudge(Float.parseFloat(p[1]), Float.parseFloat(p[2])); } catch (Exception ignored) { }
             return;
         }
+        if ("delSel".equals(c) && deleteClip()) return;
         if (stage != null) {
             switch (c) {
                 case "cutSel": stage.copySelection(true); break;
@@ -2736,6 +2737,16 @@ public final class MotionActivity extends Activity
         request(op("clipSplit", "l", l, "i", i, "t", t));
     }
 
+    /** Borra el trozo de sonido elegido en la línea de tiempo; false = no hay uno (se borra lo elegido en la mesa). */
+    private boolean deleteClip() {
+        if (tl == null || tl.selClipL != st.layer) return false;
+        MDoc.Layer L = lay(tl.selClipL);
+        if (L == null || !L.audio || tl.selClipI < 0 || tl.selClipI >= L.clips.size()) return false;
+        request(op("clipDel", "l", tl.selClipL, "i", tl.selClipI));
+        tl.clearClipSel();
+        return true;
+    }
+
     @Override public void clipMenu(final int layer, final int index) {
         MDoc.Layer L = lay(layer);
         if (L == null || index >= L.clips.size()) return;
@@ -3445,6 +3456,7 @@ public final class MotionActivity extends Activity
             stopHere(); // tocar la línea de tiempo mientras se prueba: se detiene (como en Flash)
         }
         st.layer = Math.max(0, Math.min(layer, T().size() - 1));
+        if (tl != null && tl.selClipL >= 0 && tl.selClipL != st.layer) tl.clearClipSel(); // el sonido elegido es de otra capa
         int old = st.frame;
         st.frame = Math.max(0, frame);
         if (st.frame != old) scrub(st.frame);

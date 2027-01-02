@@ -691,7 +691,66 @@ public final class Recuperar {
                         && close(Render.bounds(mid.shapes.get(1)), 300, 100, 400, 200), "en una interpolación crea ahí el clave y sigue elegido");
                 halt();
                 break;
+            case "sonido": // un sonido cortado: Suprimir borra el trozo elegido en la línea de tiempo, y solo ese
+                ui(() -> {
+                    a.submit(new JSONObject().put("op", "new"));
+                    a.submit(new JSONObject().put("op", "add").put("l", 0).put("f", 0).put("s", box(100).toJson()));
+                    a.submit(new JSONObject().put("op", "sndAdd").put("id", "zprueba").put("name", "Prueba").put("ext", "wav").put("dur", 2000));
+                    a.submit(new JSONObject().put("op", "layerAdd").put("at", 1).put("audio", 1));
+                    a.submit(new JSONObject().put("op", "clipAdd").put("l", 1).put("c", new JSONObject().put("s", "zprueba").put("at", 0).put("in", 0).put("len", 2000).put("v", 1)));
+                    a.select(1, a.doc().fps); // 1 s
+                    call("cutClip");
+                });
+                check(clips().equals("[0-1000, 1000-2000]"), "cortado en dos " + clips());
+                clipMouse(1500, 1500);
+                window("sonido.png");
+                key(KeyEvent.KEYCODE_FORWARD_DEL);
+                check(clips().equals("[0-1000]"), "Suprimir borra el trozo elegido " + clips());
+                key(KeyEvent.KEYCODE_FORWARD_DEL);
+                check(clips().equals("[0-1000]") && shapes() == 1, "y otra vez, sin nada elegido, no borra más");
+                ctrl(KeyEvent.KEYCODE_Z);
+                check(clips().equals("[0-1000, 1000-2000]"), "se puede deshacer " + clips());
+                ui(() -> a.select(0, 0));
+                clipMouse(500, 500);
+                key(KeyEvent.KEYCODE_DEL);
+                check(clips().equals("[1000-2000]"), "Retroceso también, con el primero " + clips());
+                ui(() -> a.select(0, 0));
+                clipMouse(1500, 2000);
+                check(a.st().layer == 1 && clips().equals("[1500-2500]"), "arrastrar un trozo deja elegida su capa " + clips());
+                key(KeyEvent.KEYCODE_FORWARD_DEL);
+                check(clips().equals("[]"), "y Suprimir lo borra");
+                ctrl(KeyEvent.KEYCODE_Z);
+                clipMouse(2000, 2000);
+                ui(() -> { a.select(0, 0); a.keyTapped(0, 0); });
+                key(KeyEvent.KEYCODE_FORWARD_DEL);
+                check(shapes() == 0 && clips().equals("[1500-2500]"), "con un dibujo elegido después, borra el dibujo y no el sonido");
+                halt();
+                break;
         }
+    }
+
+    /** Trozos de la capa de sonido (la 1), en ms. */
+    static String clips() {
+        java.util.List<String> l = new java.util.ArrayList<>();
+        for (MDoc.Clip c : a.doc().layers.get(1).clips) l.add(c.at + "-" + c.end());
+        return l.toString();
+    }
+    /** Mouse de verdad sobre la capa de sonido: aprieta en un momento (ms) y suelta en otro. */
+    static void clipMouse(int from, int to) throws Exception {
+        TimelineView v = (TimelineView) field("tl");
+        float[] g = new float[5];
+        String[] n = {"nameW", "headerH", "rowH", "scrollX", "scrollY"};
+        for (int i = 0; i < 5; i++) { Field f = TimelineView.class.getDeclaredField(n[i]); f.setAccessible(true); g[i] = ((Number) f.get(v)).floatValue(); }
+        Field cw = TimelineView.class.getDeclaredField("cellW"); cw.setAccessible(true);
+        float w = ((Number) cw.get(v)).floatValue() * a.doc().fps / 1000f;
+        int y = Math.round(g[1] + 1.5f * g[2] - g[4]), x0 = Math.round(g[0] + from * w - g[3]), x1 = Math.round(g[0] + to * w - g[3]);
+        ui(() -> {
+            java.awt.Component c = v.component();
+            int[] ids = {java.awt.event.MouseEvent.MOUSE_PRESSED, java.awt.event.MouseEvent.MOUSE_DRAGGED, java.awt.event.MouseEvent.MOUSE_RELEASED};
+            for (int id : ids) c.dispatchEvent(new java.awt.event.MouseEvent(c, id, System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON1_DOWN_MASK,
+                    id == ids[0] ? x0 : x1, y, 1, false, 1));
+        });
+        Thread.sleep(300);
     }
 
     static MDoc.Shape last() { java.util.List<MDoc.Shape> l = a.doc().layers.get(0).keys.get(0).shapes; return l.get(l.size() - 1); }

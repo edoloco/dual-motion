@@ -620,6 +620,8 @@ el código no usa `R`).
 - Transformación libre + Mayús al escalar (esquina o lado): mismo factor a lo ancho y a lo alto (`StageView.scaleEven`).
   Mayús llega en cada toque (`getMetaState`) y por teclado (`shiftKey`): apretarla o soltarla a mitad del gesto se nota.
 - Transformación libre + Supr borra lo elegido (`StageView.deleteSelection`).
+- Supr / Retroceso / ✕ con un trozo de sonido elegido en la línea de tiempo borra ese trozo (`deleteClip`, antes que lo de
+  la mesa). Pasar a otra capa lo deja de elegir; arrastrarlo deja su capa como la actual. Prueba: paso `sonido`.
 - Prueba: `desktop/build.sh` y `desktop/test/run.sh` (en Linux con `xvfb-run`); corre también en Windows en cada pull
   request (`.github/workflows/prueba-pc.yml`).
 - Teclas F (`MotionActivity.frameOp`): el teclado, los botones y el menú Insertar pasan por ahí y hacen lo mismo. F6 / F7
