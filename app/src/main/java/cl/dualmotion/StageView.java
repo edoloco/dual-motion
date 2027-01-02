@@ -848,6 +848,7 @@ public final class StageView extends View {
         }
         float x = e.getX(), y = e.getY();
         pressure = pressureOf(e);
+        shift = (e.getMetaState() & android.view.KeyEvent.META_SHIFT_ON) != 0;
         // la goma del lápiz (tableta o lápiz que la tenga): borra mientras se usa, después vuelve la herramienta
         if (a == MotionEvent.ACTION_DOWN && e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER && host.st().tool != State.ERASER) {
             host.penEraser(true);
@@ -1479,6 +1480,15 @@ public final class StageView extends View {
     }
     private int xfHx, xfHy;
     private float xfSx, xfSy, xfA0, xfVx, xfVy;
+    private boolean shift;      // Mayús presionada: escalar conserva la proporción
+    private float xfX, xfY;     // último punto del gesto, para rehacer la escala al apretar o soltar Mayús
+
+    /** Mayús se apretó o se soltó: si se está escalando, se nota al tiro, sin esperar a que se mueva el mouse. */
+    void shiftKey(boolean on) {
+        if (shift == on) return;
+        shift = on;
+        if (xfPose != null && xfMode == 3 && dragged) { freeMove(xfX, xfY); invalidate(); }
+    }
     private final RectF lb = new RectF();
 
     /** Rectángulo (en coordenadas propias) que ocupan las formas del clave. */
@@ -1558,6 +1568,7 @@ public final class StageView extends View {
 
     private void freeMove(float x, float y) {
         if (xfPose == null) return;
+        xfX = x; xfY = y;
         if (Math.hypot((x - sx) * s, (y - sy) * s) > 4 * dp) dragged = true;
         float cx0 = xf0.px + xf0.tx, cy0 = xf0.py + xf0.ty;
         if (xfMode == 4) { // la bolita: se pega a las manijas y al centro del cuadro al pasar cerca
@@ -1582,11 +1593,25 @@ public final class StageView extends View {
             xfPose.rot = Math.abs(r - near) < 3f ? near : r;
         } else if (xfMode == 3) {
             float[] v = unrot(x - cx0, y - cy0, xf0.rot);
+            xfPose.sx = xfSx; xfPose.sy = xfSy;
+            if (shift) { scaleEven(v[0], v[1]); return; }
             if (xfHx != 0 && Math.abs(xfVx) > 1e-3f) xfPose.sx = xfSx * v[0] / xfVx;
             if (xfHy != 0 && Math.abs(xfVy) > 1e-3f) xfPose.sy = xfSy * v[1] / xfVy;
             if (Math.abs(xfPose.sx) < 0.02f) xfPose.sx = Math.copySign(0.02f, xfPose.sx);
             if (Math.abs(xfPose.sy) < 0.02f) xfPose.sy = Math.copySign(0.02f, xfPose.sy);
         }
+    }
+
+    /** Escala con Mayús: el mismo factor a lo ancho y a lo alto, así no se deforma. (vx, vy) = dedo desde el centro, sin giro. */
+    private void scaleEven(float vx, float vy) {
+        // solo cuenta lo que se avanza en la dirección de la manija: en un lado, su eje; en una esquina, la diagonal
+        float hx = xfHx != 0 ? xfVx : 0, hy = xfHy != 0 ? xfVy : 0;
+        float len2 = hx * hx + hy * hy;
+        if (len2 < 1e-6f) return; // la bolita está justo en esa manija
+        float k = (vx * hx + vy * hy) / len2;
+        float min = Math.min(1, 0.02f / Math.max(1e-6f, Math.min(Math.abs(xfSx), Math.abs(xfSy))));
+        if (Math.abs(k) < min) k = Math.copySign(min, k);
+        xfPose.sx = xfSx * k; xfPose.sy = xfSy * k;
     }
 
     private void freeUp() {

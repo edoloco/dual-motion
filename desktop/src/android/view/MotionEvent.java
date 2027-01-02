@@ -11,6 +11,7 @@ public final class MotionEvent {
     private final long downTime, eventTime;
     private final int tool;
     private final float pressure;
+    private int meta;
 
     public MotionEvent(int action, float[] xs, float[] ys, float[] rx, float[] ry, long downTime, long eventTime, int tool) {
         this(action, xs, ys, rx, ry, downTime, eventTime, tool, 1);
@@ -21,9 +22,14 @@ public final class MotionEvent {
         this.downTime = downTime; this.eventTime = eventTime; this.tool = tool; this.pressure = pressure;
     }
     public static MotionEvent obtain(long downTime, long eventTime, int action, float x, float y, int meta) {
-        return new MotionEvent(action, new float[]{x}, new float[]{y}, new float[]{x}, new float[]{y}, downTime, eventTime, TOOL_TYPE_MOUSE);
+        MotionEvent e = new MotionEvent(action, new float[]{x}, new float[]{y}, new float[]{x}, new float[]{y}, downTime, eventTime, TOOL_TYPE_MOUSE);
+        e.meta = meta;
+        return e;
     }
 
+    /** Teclas presionadas durante el toque (KeyEvent.META_SHIFT_ON). */
+    public int getMetaState() { return meta; }
+    void setMeta(int m) { meta = m; }
     public int getAction() { return action; }
     public int getActionMasked() { return action & ACTION_MASK; }
     public int getActionIndex() { return 0; }
