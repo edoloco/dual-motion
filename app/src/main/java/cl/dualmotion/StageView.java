@@ -701,6 +701,7 @@ public final class StageView extends View {
         }
         if (temp != null && temp.brush && pts != null && Brush.hasPressure(pts)) drawPressurePreview(c);
         else if (temp != null) Render.shape(c, temp, 0, 0, hair);
+        drawJoins(c, st, hair);
         if (pen != null) {
             MDoc.Shape ps = penShape(false);
             Render.shape(c, ps, 0, 0, hair);
@@ -1043,6 +1044,7 @@ public final class StageView extends View {
     /** Mientras se pinta con presión: el trazo se ve con su ancho de verdad (fino donde se apretó poco). */
     private void drawPressurePreview(Canvas c) {
         float w = brushWidth();
+        ArrayList<float[]> pts = Trazo.steady(this.pts, steadyR());
         float[] pr = Brush.pressures(pts);
         p(Paint.Style.STROKE, temp.stroke, 1);
         p.setStrokeCap(Paint.Cap.ROUND);
@@ -1129,7 +1131,7 @@ public final class StageView extends View {
                     pts.add(new float[]{x, y, pressure});
                     MDoc.Key bk = curKey();
                     int col = st.fill != 0 ? st.fill : (st.stroke != 0 ? st.stroke : 0xFF000000);
-                    Brush.Paint1 r = bk == null ? null : Brush.paint(bk, pts, brushWidth(), col, st.brushMode, pxPerUnit());
+                    Brush.Paint1 r = bk == null ? null : Brush.paint(bk, Trazo.steady(pts, steadyR()), brushWidth(), col, st.brushMode, pxPerUnit());
                     if (r != null && r.shape != null) {
                         JSONObject o = op("fillArea");
                         try { o.put("s", r.shape.toJson()); o.put("at", r.at); o.put("rm", new JSONArray(r.rm)); } catch (JSONException ignored) { }
@@ -1142,8 +1144,7 @@ public final class StageView extends View {
             case State.PENCIL:
                 if (pts != null) {
                     pts.add(new float[]{x, y});
-                    freehandShape();
-                    submitAdd(temp);
+                    finishPencil();
                 }
                 pts = null; temp = null;
                 return;
@@ -1319,6 +1320,8 @@ public final class StageView extends View {
     }
 
     private void buildPrimitive(int tool) {
+        float cx = this.cx, cy = this.cy;
+        if (shift) { float[] q = even(tool); cx = q[0]; cy = q[1]; }
         float x0 = Math.min(sx, cx), y0 = Math.min(sy, cy), x1 = Math.max(sx, cx), y1 = Math.max(sy, cy);
         if (tool == State.LINE) {
             temp.n = concat(Render.corner(sx, sy), Render.corner(cx, cy));
@@ -1340,9 +1343,150 @@ public final class StageView extends View {
         temp.dirty();
     }
 
+    /** Con Mayús: círculo o cuadrado (según lo que se ve, aunque la capa esté estirada) y líneas cada 45°. */
+    private float[] even(int tool) {
+        float[] v = new float[9];
+        toScene(curPose(), new Matrix()).getValues(v);
+        float ux = (float) Math.hypot(v[Matrix.MSCALE_X], v[Matrix.MSKEW_Y]), uy = (float) Math.hypot(v[Matrix.MSKEW_X], v[Matrix.MSCALE_Y]);
+        if (ux < 1e-4f || uy < 1e-4f) ux = uy = 1;
+        float w = (cx - sx) * ux, h = (cy - sy) * uy;
+        if (tool == State.LINE) {
+            double a = Math.round(Math.atan2(h, w) / (Math.PI / 4)) * (Math.PI / 4), l = w * Math.cos(a) + h * Math.sin(a);
+            w = (float) (l * Math.cos(a)); h = (float) (l * Math.sin(a));
+        } else {
+            float l = Math.max(Math.abs(w), Math.abs(h));
+            w = w < 0 ? -l : l; h = h < 0 ? -l : l;
+        }
+        return new float[]{sx + w / ux, sy + h / uy};
+    }
+
+    /** Alcance del suavizado a mano alzada, en unidades de la capa: el pincel va más liso que el lápiz. */
+    private float steadyR() { return (host.st().tool == State.BRUSH ? 9 : 5) * dp / pxPerUnit(); }
+
+    // ---------------------------------------------------------------- lápiz: unir puntas y estilizar
+    /** Hasta qué distancia se unen dos puntas (el grosor cuenta: dos líneas gruesas se tocan antes). */
+    private float joinR() { return 14 * dp / pxPerUnit() + host.st().width; }
+
+    /** Una punta libre de otra línea: figura, extremo (0 = comienzo, 1 = final) y dónde está. */
+    private static final class End { int i, side; float x, y; boolean same; }
+
+    /** La punta libre más cercana a (x, y) en este fotograma, sin contar "not". */
+    private End nearEnd(float x, float y, End not) {
+        MDoc.Key k = curKey();
+        End best = null;
+        float d = joinR();
+        if (k != null) for (int i = k.shapes.size() - 1; i >= 0; i--) {
+            MDoc.Shape sh = k.shapes.get(i);
+            if (sh.isObj() || sh.closed || sh.sub != null || sh.count() < 2 || sh.stroke == 0 || sh.width <= 0) continue;
+            for (int e = 0; e < 2; e++) {
+                int o = e == 0 ? 0 : sh.n.length - 6;
+                float q = (float) Math.hypot(sh.n[o] - x, sh.n[o + 1] - y);
+                if (q >= d || not != null && not.i == i && not.side == e) continue;
+                d = q;
+                best = new End();
+                best.i = i; best.side = e; best.x = sh.n[o]; best.y = sh.n[o + 1];
+                best.same = sh.stroke == temp.stroke && sh.width == temp.width && !sh.brush && !sh.hasFx();
+            }
+        }
+        return best;
+    }
+
+    /** Mientras se dibuja: un círculo donde la punta se va a unir si se suelta ahí. */
+    private void drawJoins(Canvas c, State st, float hair) {
+        if (temp == null || pts == null || pts.size() < 3 || st.tool != State.PENCIL || !st.penJoin) return;
+        float[] a = pts.get(0), b = pts.get(pts.size() - 1);
+        Trazo.Line l = Trazo.prepare(pts, steadyR(), joinR());
+        p(Paint.Style.STROKE, Ui.BLUE, hair * 2);
+        float r = temp.width / 2 + 5 * dp / pxPerUnit();
+        if (l.closed) { c.drawCircle(l.p.get(0)[0], l.p.get(0)[1], r, p); return; }
+        End ea = nearEnd(a[0], a[1], null), eb = nearEnd(b[0], b[1], ea);
+        if (ea != null) c.drawCircle(ea.x, ea.y, r, p);
+        if (eb != null) c.drawCircle(eb.x, eb.y, r, p);
+    }
+
+    /** Termina un trazo del lápiz: lo estiliza y lo une si esas opciones están puestas. Un solo paso de deshacer. */
+    private void finishPencil() {
+        State st = host.st();
+        float u = pxPerUnit(), err = 0.5f * dp / u;
+        freehandShape(); // color y grosor
+        Trazo.Line l = Trazo.prepare(pts, steadyR(), st.penJoin ? joinR() : 0);
+        if (st.penStyle) l = Trazo.stylize(l, 16 * dp / u);
+        End ea = null, eb = null;
+        if (st.penJoin && !l.closed && l.p.size() > 1) {
+            float[] a = l.p.get(0), b = l.p.get(l.p.size() - 1);
+            ea = nearEnd(a[0], a[1], null);
+            eb = nearEnd(b[0], b[1], ea);
+            // una rayita más corta que la distancia de unión no se pega entera al mismo lugar
+            if (Trazo.length(l.p) < 2 * joinR()) {
+                if (ea != null && eb != null) { if (Math.hypot(ea.x - a[0], ea.y - a[1]) <= Math.hypot(eb.x - b[0], eb.y - b[1])) eb = null; else ea = null; }
+            }
+            Trazo.stretch(l.p, ea == null ? null : new float[]{ea.x, ea.y}, eb == null ? null : new float[]{eb.x, eb.y});
+        }
+        temp.n = Trazo.fit(l, err);
+        temp.closed = l.closed;
+        temp.dirty();
+        if (ea != null && !ea.same) ea = null; // otro color o grosor: las puntas se tocan, pero siguen siendo dos líneas
+        if (eb != null && !eb.same) eb = null;
+        if (ea == null && eb == null) { submitAdd(temp); return; }
+        MDoc.Key k = curKey();
+        JSONArray rep = new JSONArray();
+        int at = ea != null ? ea.i : eb.i;
+        boolean loop = ea != null && eb != null && ea.i == eb.i;
+        if (ea != null) { float[] n = k.shapes.get(ea.i).n; temp.n = weld(ea.side == 1 ? n : reverse(n), temp.n); }
+        if (eb != null && !loop) { float[] n = k.shapes.get(eb.i).n; temp.n = weld(temp.n, eb.side == 0 ? n : reverse(n)); }
+        if (loop) { // las dos puntas llegaron a la misma línea: queda cerrada
+            int m = temp.n.length - 6;
+            temp.n[2] = temp.n[m + 2]; temp.n[3] = temp.n[m + 3];
+            temp.n = java.util.Arrays.copyOf(temp.n, m);
+            soften(temp.n, 0);
+            temp.closed = true;
+        }
+        MDoc.Shape whole = k.shapes.get(at).copy();
+        whole.n = temp.n; whole.closed = temp.closed; whole.fill = 0;
+        whole.dirty();
+        try {
+            rep.put(new JSONObject().put("i", at).put("ss", new JSONArray().put(whole.toJson())));
+            if (eb != null && eb.i != at) rep.put(new JSONObject().put("i", eb.i).put("ss", new JSONArray()));
+            host.submit(op("replace").put("rep", rep));
+        } catch (JSONException ignored) { }
+        sel.clear(); // cambiaron los lugares de las figuras
+        notifySel();
+        validateSel();
+    }
+
+    /** Los mismos nodos, recorridos al revés. */
+    private static float[] reverse(float[] n) {
+        float[] o = new float[n.length];
+        for (int i = 0, c = n.length / 6; i < c; i++) {
+            int a = i * 6, b = (c - 1 - i) * 6;
+            o[a] = n[b]; o[a + 1] = n[b + 1]; o[a + 2] = n[b + 4]; o[a + 3] = n[b + 5]; o[a + 4] = n[b + 2]; o[a + 5] = n[b + 3];
+        }
+        return o;
+    }
+
+    /** Une dos líneas: el último nodo de a y el primero de b pasan a ser uno. */
+    private static float[] weld(float[] a, float[] b) {
+        float[] o = java.util.Arrays.copyOf(a, a.length + b.length - 6);
+        System.arraycopy(b, 6, o, a.length, b.length - 6);
+        int j = a.length - 6;
+        o[j + 4] = b[4]; o[j + 5] = b[5];
+        soften(o, j);
+        return o;
+    }
+
+    /** En la unión, si las dos líneas venían casi en la misma dirección, el nodo queda liso. */
+    private static void soften(float[] n, int j) {
+        double ax = n[j] - n[j + 2], ay = n[j + 1] - n[j + 3], bx = n[j + 4] - n[j], by = n[j + 5] - n[j + 1];
+        double la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+        if (la < 1e-3 || lb < 1e-3 || (ax * bx + ay * by) / (la * lb) < 0.75) return;
+        double tx = ax / la + bx / lb, ty = ay / la + by / lb, t = Math.hypot(tx, ty);
+        n[j + 2] = (float) (n[j] - tx / t * la); n[j + 3] = (float) (n[j + 1] - ty / t * la);
+        n[j + 4] = (float) (n[j] + tx / t * lb); n[j + 5] = (float) (n[j + 1] + ty / t * lb);
+    }
+
     private void freehandShape() {
         State st = host.st();
-        temp.n = Render.smooth(pts, 1.2f * dp / s);
+        temp.n = Trazo.nodes(Trazo.steady(pts, steadyR()));
         temp.closed = false;
         temp.fill = 0;
         if (st.tool == State.BRUSH) {
@@ -1480,7 +1624,7 @@ public final class StageView extends View {
     }
     private int xfHx, xfHy;
     private float xfSx, xfSy, xfA0, xfVx, xfVy;
-    private boolean shift;      // Mayús presionada: escalar conserva la proporción
+    private boolean shift;      // Mayús presionada: escalar y dibujar figuras conserva la proporción
     private float xfX, xfY;     // último punto del gesto, para rehacer la escala al apretar o soltar Mayús
 
     /** Mayús se apretó o se soltó: si se está escalando, se nota al tiro, sin esperar a que se mueva el mouse. */
@@ -1488,6 +1632,8 @@ public final class StageView extends View {
         if (shift == on) return;
         shift = on;
         if (xfPose != null && xfMode == 3 && dragged) { freeMove(xfX, xfY); invalidate(); }
+        int t = host.st().tool;
+        if (temp != null && dragged && (t == State.LINE || t == State.RECT || t == State.OVAL)) { buildPrimitive(t); invalidate(); }
     }
     private final RectF lb = new RectF();
 

@@ -7,7 +7,7 @@ javac -encoding UTF-8 -nowarn --release 21 --enable-preview -cp desktop/build/cl
 APPDATA="$(cd desktop/build/test/datos && { pwd -W 2>/dev/null || pwd; })"
 export APPDATA
 SEP=:; [ "${OS:-}" = Windows_NT ] && SEP=";"
-for paso in rename dibujar esperan3 atascar esperan4 suprimir final seleccion pluma proporcion; do
+for paso in rename dibujar esperan3 atascar esperan4 suprimir final seleccion pluma proporcion dibujo; do
   echo "== $paso"
   java --enable-preview -Ddm.scale=1.0 -cp "desktop/build/classes${SEP}desktop/build/test/c" cl.dualmotion.Recuperar $paso
 done

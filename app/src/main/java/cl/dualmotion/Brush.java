@@ -141,27 +141,13 @@ final class Brush {
         ArrayList<Float> nodes = new ArrayList<>();
         ArrayList<Integer> starts = new ArrayList<>();
         for (float[] loop : loops) {
-            // el borde de los píxeles es una escalera: se suaviza y se simplifica, y cada punto pasa a ser una
-            // curva (manillas tipo Catmull-Rom). Así el trazo es una forma vectorial lisa, sin dientes de sierra.
-            float[] simp = Fill.simplify(smoothLoop(loop), 0.6f);
-            int c = simp.length / 2;
-            if (c < 3) continue;
+            // el borde de los píxeles es una escalera: se suaviza y pasa a pocas curvas, sin dientes de sierra
+            float[] o = Trazo.outline(loop);
+            if (o.length < 12) continue;
             if (!nodes.isEmpty()) starts.add(nodes.size() / 6);
-            for (int i = 0; i < c; i++) {
-                int a = (i + c - 1) % c, b = (i + 1) % c;
-                float x = simp[i * 2], y = simp[i * 2 + 1];
-                float tx = (simp[b * 2] - simp[a * 2]) / 6f, ty = (simp[b * 2 + 1] - simp[a * 2 + 1]) / 6f;
-                // en una punta (giro brusco) la manilla se acorta para que no se pase de largo
-                float la = (float) Math.hypot(x - simp[a * 2], y - simp[a * 2 + 1]);
-                float lb = (float) Math.hypot(simp[b * 2] - x, simp[b * 2 + 1] - y);
-                float tl = (float) Math.hypot(tx, ty), lim = Math.min(la, lb) / 2f;
-                if (tl > lim && tl > 0) { tx *= lim / tl; ty *= lim / tl; }
-                nodes.add(g.area.left + x / g.sc); nodes.add(g.area.top + y / g.sc);
-                nodes.add(g.area.left + (x - tx) / g.sc); nodes.add(g.area.top + (y - ty) / g.sc);
-                nodes.add(g.area.left + (x + tx) / g.sc); nodes.add(g.area.top + (y + ty) / g.sc);
-            }
+            for (int i = 0; i < o.length; i += 2) { nodes.add(g.area.left + o[i] / g.sc); nodes.add(g.area.top + o[i + 1] / g.sc); }
         }
-        if (nodes.size() < 18) return null;
+        if (nodes.size() < 12) return null;
         MDoc.Shape sh = new MDoc.Shape();
         sh.n = new float[nodes.size()];
         for (int i = 0; i < sh.n.length; i++) sh.n[i] = nodes.get(i);
@@ -171,31 +157,6 @@ final class Brush {
         sh.stroke = 0;
         sh.width = 0;
         return sh;
-    }
-
-    /**
-     * Contorno cerrado de esquinas de píxeles → contorno liso: el punto medio de cada tramo (la escalera queda en
-     * diagonal) y luego dos pasadas de promedio con los vecinos (1-2-1). Se mueve menos de medio píxel.
-     */
-    static float[] smoothLoop(float[] p) {
-        int n = p.length / 2;
-        if (n < 4) return p;
-        float[] a = new float[n * 2];
-        for (int i = 0; i < n; i++) {
-            int j = (i + 1) % n;
-            a[i * 2] = (p[i * 2] + p[j * 2]) / 2f;
-            a[i * 2 + 1] = (p[i * 2 + 1] + p[j * 2 + 1]) / 2f;
-        }
-        float[] b = new float[n * 2];
-        for (int pass = 0; pass < 2; pass++) {
-            for (int i = 0; i < n; i++) {
-                int u = (i + n - 1) % n, v = (i + 1) % n;
-                b[i * 2] = (a[u * 2] + 2 * a[i * 2] + a[v * 2]) / 4f;
-                b[i * 2 + 1] = (a[u * 2 + 1] + 2 * a[i * 2 + 1] + a[v * 2 + 1]) / 4f;
-            }
-            float[] t = a; a = b; b = t;
-        }
-        return a;
     }
 
     // ---------------------------------------------------------------- pincel
@@ -208,12 +169,14 @@ final class Brush {
     }
 
     /**
-     * Pinta con el pincel: el trazo (puntos del dedo, ancho) pasa a ser una forma de RELLENO de color "color".
+     * Pinta con el pincel: el trazo (puntos ya sin temblor, ver Trazo.steady, y su ancho) pasa a ser una forma de RELLENO de color "color".
      * pxPerUnit = píxeles de pantalla por unidad del documento (para la resolución).
      */
     static Paint1 paint(MDoc.Key k, ArrayList<float[]> pts, float width, int color, int mode, float pxPerUnit) {
         Paint1 r = new Paint1();
-        Path path = strokePath(pts);
+        MDoc.Shape line = new MDoc.Shape();
+        line.n = Trazo.nodes(pts);
+        Path path = Render.path(line);
         RectF area = new RectF();
         path.computeBounds(area, true);
         area.inset(-width / 2 - 3, -width / 2 - 3);
@@ -347,7 +310,7 @@ final class Brush {
                         for (ArrayList<float[]> run : runs) {
                             if (run.size() < 2) continue;
                             MDoc.Shape piece = lineOnly(s);
-                            piece.n = Render.smooth(run, 0.3f);
+                            piece.n = pieceNodes(run);
                             piece.closed = false;
                             piece.sub = null;
                             piece.dirty();
@@ -377,6 +340,17 @@ final class Brush {
         return l;
     }
 
+    /** Un trozo de línea que quedó después de borrar → nodos; las esquinas de la figura siguen siendo esquinas. */
+    private static float[] pieceNodes(ArrayList<float[]> run) {
+        Trazo.Line l = new Trazo.Line();
+        for (float[] q : run) { // en la costura de un contorno cerrado el mismo punto viene dos veces
+            float[] z = l.p.isEmpty() ? null : l.p.get(l.p.size() - 1);
+            if (z == null || Math.hypot(q[0] - z[0], q[1] - z[1]) > 1e-3) l.p.add(q);
+        }
+        l.cut = Trazo.corners(l.p, false, 4, 35);
+        return Trazo.fit(l, 0.2f);
+    }
+
     /**
      * Recorre la línea de la figura (cada contorno) en pasos cortos y la corta donde queda a menos de "reach" del
      * camino del borrador. Devuelve si cortó algo; los trozos que quedan van en runs.
@@ -385,7 +359,7 @@ final class Brush {
         PathMeasure pm = new PathMeasure(Render.path(s), false);
         boolean hit = false;
         float[] pos = new float[2];
-        float step = Math.max(0.5f, reach / 4);
+        float step = Math.max(0.5f, reach / 8);
         do {
             float len = pm.getLength();
             if (len <= 0) continue;

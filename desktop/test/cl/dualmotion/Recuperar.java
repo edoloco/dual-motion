@@ -232,6 +232,129 @@ public final class Recuperar {
                 mouse(up, 300, 250, true);
                 halt();
                 break;
+            case "dibujo": // Mayús al dibujar figuras, pincel liso y las dos opciones del lápiz
+                ui(() -> { a.submit(new JSONObject().put("op", "new")); a.st().stroke = 0xFF000000; a.st().fill = 0xFFFFD2AD; a.st().width = 3; });
+                down = java.awt.event.MouseEvent.MOUSE_PRESSED; drag = java.awt.event.MouseEvent.MOUSE_DRAGGED; up = java.awt.event.MouseEvent.MOUSE_RELEASED;
+                for (int t : new int[]{State.OVAL, State.RECT}) {
+                    ui(() -> call("setTool", t));
+                    mouse(down, 300, 250, true); mouse(drag, 360, 230, true); mouse(drag, 180, 210, true); mouse(up, 180, 210, true);
+                    MDoc.Shape q = last();
+                    android.graphics.RectF b = Render.bounds(q);
+                    check(Math.abs(b.width() - b.height()) < 0.5f && near(b.right - 1.5f, sceneX(300)), State.NAMES[t] + " con Mayús: mismo ancho que alto (" + b.width() + " x " + b.height() + ")");
+                    mouse(down, 400, 250, false); mouse(drag, 520, 290, false); mouse(up, 520, 290, false);
+                    b = Render.bounds(last());
+                    check(b.width() > b.height() * 2, "sin Mayús sigue libre");
+                }
+                ui(() -> call("setTool", State.LINE));
+                mouse(down, 100, 100, true); mouse(drag, 200, 108, true); mouse(up, 200, 108, true);
+                check(last().n[1] == last().n[7], "línea con Mayús: derecha");
+                ui(() -> call("setTool", State.OVAL));
+                mouse(down, 50, 300, false); mouse(drag, 150, 330, false);
+                ui(() -> a.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.fromAwt(java.awt.event.KeyEvent.VK_SHIFT), 0, false, true, false, '\0')));
+                android.graphics.RectF lb = Render.bounds((MDoc.Shape) stageField("temp"));
+                check(Math.abs(lb.width() - lb.height()) < 0.5f, "apretar Mayús a medio dibujar se nota al tiro");
+                mouse(up, 150, 330, true);
+                photo("mayus.png");
+
+                clean(State.BRUSH, 2);
+                ui(() -> a.st().fill = 0xFF000000);
+                stroke(60, 60, 130, 120, 190, 180, 200, 250, 215, 290);
+                stroke(360, 60, 300, 40, 200, 70, 215, 100, 330, 80, 330, 140, 250, 190, 390, 250, 350, 275, 420, 275, 500, 230, 500, 150, 420, 90, 415, 50);
+                stroke(100, 165, 170, 165, 245, 140);
+                check(shapes() == 2, "el pincel sigue uniendo los trazos del mismo color");
+                check(last().count() < 120, "el pincel deja pocos nodos (" + last().count() + ")");
+                photo("pincel.png");
+
+                clean(State.RECT, 3);
+                mouse(down, 100, 80, false); mouse(drag, 300, 200, false); mouse(up, 300, 200, false);
+                ui(() -> { a.st().width = 8; call("setTool", State.ERASER); });
+                stroke(140, 60, 260, 220);
+                android.graphics.RectF er = new android.graphics.RectF();
+                for (MDoc.Shape z : a.doc().layers.get(0).keys.get(0).shapes) if (z.fill != 0) er.union(Render.bounds(z));
+                check(Math.abs(er.left - 100) < 1.5f && Math.abs(er.top - 80) < 1.5f && Math.abs(er.right - 300) < 1.5f && Math.abs(er.bottom - 200) < 1.5f, "borrar por el medio de un rectángulo no le come las esquinas (" + er + ")");
+                er = new android.graphics.RectF(200, 140, 200, 140);
+                for (MDoc.Shape z : a.doc().layers.get(0).keys.get(0).shapes) er.union(Render.bounds(z));
+                check(er.left > 97 && er.top > 77 && er.right < 303 && er.bottom < 203, "ni le deja rulos en el borde (" + er + ")");
+                photo("borrar.png");
+
+                clean(State.PENCIL, 12);
+                oval(300, 180, 180, 90, 3, 357, 4);
+                check(!last().closed, "lápiz sin opciones: la línea queda abierta");
+                clean(State.PENCIL, 12);
+                ui(() -> call("setPencilOpts", true, false));
+                oval(300, 180, 180, 90, 3, 357, 4);
+                photo("unir.png");
+                check(shapes() == 1 && last().closed && last().fill == 0, "unir puntos: la figura queda cerrada, sin relleno");
+                clean(State.PENCIL, 4);
+                stroke(100, 300, 200, 100); stroke(204, 104, 300, 300); check(shapes() == 1 && !last().closed, "unir puntos: dos líneas pasan a ser una");
+                stroke(304, 296, 106, 303); check(shapes() == 1 && last().closed, "y la tercera cierra el triángulo");
+                ui(() -> a.submit(new JSONObject().put("op", "undo")));
+                check(shapes() == 1 && !last().closed, "un solo deshacer quita la última línea");
+                stroke(500, 100, 600, 200); check(shapes() == 2, "lejos no se une");
+                photo("triangulo.png");
+
+                clean(State.PENCIL, 5);
+                ui(() -> call("setPencilOpts", false, true));
+                oval(110, 110, 62, 57, 0, 350, 5);
+                MDoc.Shape c = last();
+                check(c.closed && round(c) < 0.03f, "estilizar: círculo (" + round(c) + ")");
+                check(round(c) > 0.0005f, "pero no perfecto");
+                stroke(220, 60, 340, 55, 345, 160, 225, 165, 222, 66); check(last().closed && last().count() < 14, "estilizar: cuadrado (" + last().count() + " nodos)");
+                stroke(400, 170, 460, 50, 520, 165, 408, 172); check(last().closed && last().count() < 12, "estilizar: triángulo (" + last().count() + " nodos)");
+                oval(160, 270, 110, 45, 0, 355, 5); check(last().closed, "estilizar: óvalo");
+                stroke(320, 250, 520, 256); check(!last().closed && last().count() < 5, "estilizar: recta");
+                stroke(320, 330, 370, 290, 420, 330, 470, 290, 520, 330); check(!last().closed, "un zigzag sigue siendo un zigzag");
+                photo("estilizar.png");
+                ui(() -> {
+                    javax.swing.JFrame w = (javax.swing.JFrame) SwingUtilities.getWindowAncestor(((StageView) field("stage")).component());
+                    java.awt.image.BufferedImage im = new java.awt.image.BufferedImage(w.getWidth(), w.getHeight(), java.awt.image.BufferedImage.TYPE_INT_RGB);
+                    w.getContentPane().paint(im.createGraphics());
+                    javax.imageio.ImageIO.write(im, "png", new File("desktop/build/test/ventana.png"));
+                });
+                halt();
+                break;
         }
+    }
+
+    static MDoc.Shape last() { java.util.List<MDoc.Shape> l = a.doc().layers.get(0).keys.get(0).shapes; return l.get(l.size() - 1); }
+    /** Dónde queda en la escena un punto después de redondearlo a un píxel del mouse. */
+    static float sceneX(float x) throws Exception { float s = (Float) stageField("s"), tx = (Float) stageField("tx"); return (Math.round(tx + x * s) - tx) / s; }
+    static void clean(int tool, float width) throws Exception {
+        ui(() -> { a.submit(new JSONObject().put("op", "new")); a.st().width = width; call("setTool", tool); });
+    }
+    static final java.util.Random rnd = new java.util.Random(7);
+    /** Un trazo a pulso por esos puntos: el mouse avanza de a poco, tiembla y cae en píxeles enteros. */
+    static void stroke(float... p) throws Exception {
+        java.util.ArrayList<float[]> q = new java.util.ArrayList<>();
+        for (int i = 0; i + 3 < p.length; i += 2) {
+            int m = Math.max(1, (int) (Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) / 9));
+            for (int j = 0; j < m; j++) q.add(new float[]{p[i] + (p[i + 2] - p[i]) * j / m, p[i + 1] + (p[i + 3] - p[i + 1]) * j / m});
+        }
+        q.add(new float[]{p[p.length - 2], p[p.length - 1]});
+        hand(q, 1.6f);
+    }
+    static void oval(float cx, float cy, float rx, float ry, int from, int to, float shake) throws Exception {
+        java.util.ArrayList<float[]> q = new java.util.ArrayList<>();
+        for (int g = from; g <= to; g += 6) {
+            double t = Math.toRadians(g - 60), w = shake * Math.sin(t * 5);
+            q.add(new float[]{(float) (cx + (rx + w) * Math.cos(t)), (float) (cy + (ry + w) * Math.sin(t))});
+        }
+        hand(q, 1.2f);
+    }
+    static void hand(java.util.List<float[]> q, float shake) throws Exception {
+        for (int i = 0; i < q.size(); i++) {
+            float[] z = q.get(i);
+            boolean end = i == 0 || i == q.size() - 1;
+            float dx = end ? 0 : (float) rnd.nextGaussian() * shake, dy = end ? 0 : (float) rnd.nextGaussian() * shake;
+            mouse(i == 0 ? java.awt.event.MouseEvent.MOUSE_PRESSED : java.awt.event.MouseEvent.MOUSE_DRAGGED, z[0] + dx, z[1] + dy, false);
+        }
+        mouse(java.awt.event.MouseEvent.MOUSE_RELEASED, q.get(q.size() - 1)[0], q.get(q.size() - 1)[1], false);
+    }
+    /** Qué tan lejos está de un círculo (0 = perfecto). */
+    static float round(MDoc.Shape s) {
+        android.graphics.RectF b = Render.bounds(s);
+        float max = 0, min = 1e9f;
+        for (int i = 0; i < s.n.length; i += 6) { float d = (float) Math.hypot(s.n[i] - b.centerX(), s.n[i + 1] - b.centerY()); max = Math.max(max, d); min = Math.min(min, d); }
+        return (max - min) / max;
     }
 }
